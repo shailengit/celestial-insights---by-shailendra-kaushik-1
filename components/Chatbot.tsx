@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { HoroscopeData, createAstrologyChat } from '../services/geminiService';
+import { HoroscopeData, CompatibilityData, createAstrologyChat } from '../services/geminiService';
 import type { Chat } from '@google/genai';
 import { SendIcon } from './icons/SendIcon';
 
 interface ChatbotProps {
-  horoscopeData: HoroscopeData;
+  context: HoroscopeData | CompatibilityData;
   isVedic: boolean;
 }
 
@@ -15,9 +15,12 @@ interface Message {
   text: string;
 }
 
-export const Chatbot: React.FC<ChatbotProps> = ({ horoscopeData, isVedic }) => {
+export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
+  const isCompatibility = 'overallScore' in context;
+  const name = isCompatibility ? (context as CompatibilityData).person1.name : (context as HoroscopeData).name;
+
   const [messages, setMessages] = useState<Message[]>([
-    { author: 'ai', text: `Hello ${horoscopeData.name}! I have studied your celestial chart. I'm here to answer your questions and can look at upcoming planetary influences. What would you like to know?` }
+    { author: 'ai', text: `Hello ${name}! I'm here to discuss the ${isCompatibility ? 'compatibility match' : 'celestial chart'}. What would you like to know?` }
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -26,13 +29,13 @@ export const Chatbot: React.FC<ChatbotProps> = ({ horoscopeData, isVedic }) => {
   // Use a ref to persist the chat session across renders without triggering re-renders
   const chatSessionRef = useRef<Chat | null>(null);
 
-  // Initialize chat session when horoscope data changes
+  // Initialize chat session when context changes
   useEffect(() => {
     try {
-      chatSessionRef.current = createAstrologyChat(horoscopeData);
-      // Reset messages for new chart context if name implies a different person
+      chatSessionRef.current = createAstrologyChat(context);
+      // Reset messages for new context
       setMessages([
-        { author: 'ai', text: `Hello ${horoscopeData.name}! I have studied your celestial chart. I'm here to answer your questions and can look at upcoming planetary influences. What would you like to know?` }
+        { author: 'ai', text: `Hello ${name}! I'm here to discuss the ${isCompatibility ? 'compatibility match' : 'celestial chart'}. What would you like to know?` }
       ]);
     } catch (error) {
       console.error("Failed to initialize chat:", error);
@@ -40,7 +43,7 @@ export const Chatbot: React.FC<ChatbotProps> = ({ horoscopeData, isVedic }) => {
         { author: 'error', text: "I'm having trouble connecting to the stars right now. Please refresh the page." }
       ]);
     }
-  }, [horoscopeData]);
+  }, [context]);
 
 
   const scrollToBottom = () => {
@@ -126,8 +129,8 @@ export const Chatbot: React.FC<ChatbotProps> = ({ horoscopeData, isVedic }) => {
             <div key={index} className={`flex ${msg.author === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
                 className={`max-w-[80%] rounded-lg px-4 py-2 text-sm ${msg.author === 'user' ? theme.userBubble :
-                    msg.author === 'ai' ? `${theme.aiBubble} chatbot-content` :
-                      theme.errorBubble
+                  msg.author === 'ai' ? `${theme.aiBubble} chatbot-content` :
+                    theme.errorBubble
                   }`}
               >
                 {msg.author === 'ai' ? (

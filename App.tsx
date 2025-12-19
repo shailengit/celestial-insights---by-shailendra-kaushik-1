@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { generateHoroscope, HoroscopeData, LocationInput } from '@/services/geminiService';
+import { generateHoroscope, HoroscopeData, LocationInput, generateCompatibility, CompatibilityData } from '@/services/geminiService';
 import { HoroscopeDisplay } from '@/components/HoroscopeDisplay';
+import { CompatibilityDisplay } from '@/components/CompatibilityDisplay';
 import { Chatbot } from '@/components/Chatbot';
 import { AdminDashboard } from '@/components/AdminDashboard';
 import { jsPDF } from 'jspdf';
@@ -9,8 +10,7 @@ import html2canvas from 'html2canvas';
 // Import Icons
 import { AstrologyIcon } from '@/components/icons/AstrologyIcon';
 import { SparklesIcon } from '@/components/icons/SparklesIcon';
-import { DownloadIcon } from '@/components/icons/DownloadIcon';
-import { UploadIcon } from '@/components/icons/UploadIcon';
+import { Moon, Sun, Info, Download as DownloadIcon, Upload as UploadIcon, Trash2, Settings, X, RefreshCcw } from 'lucide-react';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 
 // Import Types
@@ -29,11 +29,24 @@ const App: React.FC = () => {
   const [inputType, setInputType] = useState<'location' | 'latlon'>('location');
   const [astrologySystem, setAstrologySystem] = useState<AstrologySystem>('Western');
   const [horoscope, setHoroscope] = useState<HoroscopeData | null>(null);
+  const [compatibilityResult, setCompatibilityResult] = useState<CompatibilityData | null>(null);
+  const [mode, setMode] = useState<'single' | 'compatibility'>('single');
+  const [relationshipType, setRelationshipType] = useState<string>('Romantic');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const reportRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Person 2 State (for compatibility)
+  const [name2, setName2] = useState('');
+  const [date2, setDate2] = useState('');
+  const [time2, setTime2] = useState('');
+  const [location2, setLocation2] = useState('');
+  const [latitude2, setLatitude2] = useState('');
+  const [longitude2, setLongitude2] = useState('');
+  const [inputType2, setInputType2] = useState<'location' | 'latlon'>('location');
+  const [matchedProfile2, setMatchedProfile2] = useState<SavedProfile | null>(null);
 
   // Persistence State
   const [savedProfiles, setSavedProfiles] = useState<SavedProfile[]>([]);
@@ -76,11 +89,15 @@ const App: React.FC = () => {
   const loadProfiles = async (uid: string) => {
     try {
       setProfileLoading(true);
+      console.log("Fetching profiles from Firebase for UID:", uid);
+
       const profiles = await getUserProfiles(uid);
-      console.log("Loaded profiles:", profiles);
+      console.log(`Firebase returned ${profiles.length} profiles:`, profiles);
+
       setSavedProfiles(profiles);
+
     } catch (err: any) {
-      console.error("Load Profiles Error:", err);
+      console.error("Firebase Load Error:", err);
       if (err.code === 'permission-denied') {
         setError("Database permission denied. Creating your own database might fix this.");
       }
@@ -106,52 +123,96 @@ const App: React.FC = () => {
     setMatchedProfile(systemMatch || null);
   }, [astrologySystem, name, savedProfiles]);
 
+  const loadProfileInputs = (profile: SavedProfile, target: 'p1' | 'p2') => {
+    console.log(`Auto-filling ${target} from profile:`, profile);
+
+    // Target state setters
+    const setD = target === 'p1' ? setDate : setDate2;
+    const setT = target === 'p1' ? setTime : setTime2;
+    const setL = target === 'p1' ? setLocation : setLocation2;
+    const setLat = target === 'p1' ? setLatitude : setLatitude2;
+    const setLon = target === 'p1' ? setLongitude : setLongitude2;
+    const setIT = target === 'p1' ? setInputType : setInputType2;
+
+    // Robust Date Parsing
+    let rawDate = profile.dob || (profile as any).date || '';
+    let cleanDate = rawDate;
+    if (cleanDate && cleanDate.includes('T')) {
+      cleanDate = cleanDate.split('T')[0];
+    }
+    if (cleanDate && cleanDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
+      setD(cleanDate);
+    } else {
+      setD('');
+    }
+
+    setT(profile.time || '');
+
+    // Always prefer Lat/Lon when loading profiles
+    const matchedAny = profile as any;
+    const lat = profile.lat?.toString() || matchedAny.latitude?.toString() || profile.data?.latitude?.toString() || '';
+    const lon = profile.lon?.toString() || matchedAny.longitude?.toString() || profile.data?.longitude?.toString() || '';
+
+    if (lat && lon) {
+      setIT('latlon');
+      setLat(lat);
+      setLon(lon);
+    } else {
+      setIT('location');
+      setL(profile.location || profile.data?.location || '');
+    }
+  };
+
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newName = e.target.value;
     setName(newName);
 
-    // Find profile matching name + currently selected system (for Load Analysis)
-    const systemMatch = savedProfiles.find(p =>
-      p.name.toLowerCase() === newName.toLowerCase() &&
-      p.data?.astrologySystem === astrologySystem
+    // 1. Exact Match (Highest Priority)
+    const exactMatch = savedProfiles.find(
+      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
     );
 
-    // Find any profile matching name (for auto-filling inputs)
-    const anyMatch = savedProfiles.find(p => p.name.toLowerCase() === newName.toLowerCase());
+    if (exactMatch) {
+      loadProfileInputs(exactMatch, 'p1');
+      return; // Exact match found, stop here.
+    }
 
-    // Only show Load Analysis button if there's a profile for the current system
-    setMatchedProfile(systemMatch || null);
+    // 2. Aggressive Partial Match
+    // If user types 3+ chars, load the FIRST profile that starts with this input.
+    // This allows "John" to load "John Doe's" details instantly while typing.
+    if (newName.trim().length >= 3) {
+      const bestMatch = savedProfiles.find(p =>
+        p.name.toLowerCase().startsWith(newName.toLowerCase().trim())
+      );
 
-    // But always auto-fill inputs from any matching profile
-    if (anyMatch) {
-      console.log("handleNameChange auto-filling from profile:", anyMatch);
-
-      // Robust Date Parsing: Look for dob first, fallback to legacy 'date' field
-      let rawDate = anyMatch.dob || (anyMatch as any).date || '';
-      let cleanDate = rawDate;
-      if (cleanDate && cleanDate.includes('T')) {
-        cleanDate = cleanDate.split('T')[0];
+      if (bestMatch) {
+        loadProfileInputs(bestMatch, 'p1');
       }
-      if (cleanDate && cleanDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
-        setDate(cleanDate);
-      } else {
-        setDate('');
-      }
+    }
+  };
 
-      setTime(anyMatch.time || '');
+  const handleNameChange2 = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newName = e.target.value;
+    setName2(newName);
 
-      // Always prefer Lat/Lon when loading profiles
-      const matchedAny = anyMatch as any;
-      const lat = anyMatch.lat?.toString() || matchedAny.latitude?.toString() || anyMatch.data?.latitude?.toString() || '';
-      const lon = anyMatch.lon?.toString() || matchedAny.longitude?.toString() || anyMatch.data?.longitude?.toString() || '';
+    // 1. Exact Match
+    const exactMatch = savedProfiles.find(
+      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
+    );
 
-      if (lat && lon) {
-        setInputType('latlon');
-        setLatitude(lat);
-        setLongitude(lon);
-      } else {
-        setInputType('location');
-        setLocation(anyMatch.location || anyMatch.data?.location || '');
+    if (exactMatch) {
+      loadProfileInputs(exactMatch, 'p2');
+      return;
+    }
+
+    // 2. Aggressive Partial Match
+    if (newName.trim().length >= 3) {
+      const bestMatch = savedProfiles.find(p =>
+        p.name.toLowerCase().startsWith(newName.toLowerCase().trim())
+      );
+
+      if (bestMatch) {
+        loadProfileInputs(bestMatch, 'p2');
       }
     }
   };
@@ -161,25 +222,35 @@ const App: React.FC = () => {
     setIsLoading(true);
     setError(null);
     setHoroscope(null);
+    setCompatibilityResult(null);
 
     try {
-      let locationInput: LocationInput;
-      if (inputType === 'location') {
-        if (!location) throw new Error("Please enter a location.");
-        locationInput = { type: 'name', value: location };
+      const getLocInput = (type: 'location' | 'latlon', loc: string, lat: string, lon: string): LocationInput => {
+        if (type === 'location') {
+          if (!loc) throw new Error("Please enter a location.");
+          return { type: 'name', value: loc };
+        } else {
+          if (!lat || !lon) throw new Error("Please enter coordinates.");
+          return { type: 'coords', lat: parseFloat(lat), lon: parseFloat(lon) };
+        }
+      };
+
+      const loc1 = getLocInput(inputType, location, latitude, longitude);
+
+      if (mode === 'single') {
+        const data = await generateHoroscope(name, date, time, loc1, astrologySystem);
+        setHoroscope(data);
+        if (currentUser) await saveProfile(data);
       } else {
-        if (!latitude || !longitude) throw new Error("Please enter coordinates.");
-        locationInput = { type: 'coords', lat: parseFloat(latitude), lon: parseFloat(longitude) };
+        const loc2 = getLocInput(inputType2, location2, latitude2, longitude2);
+        const data = await generateCompatibility(
+          { name, date, time, location: loc1 },
+          { name: name2, date: date2, time: time2, location: loc2 },
+          astrologySystem,
+          relationshipType
+        );
+        setCompatibilityResult(data);
       }
-
-      const data = await generateHoroscope(name, date, time, locationInput, astrologySystem);
-      setHoroscope(data);
-
-      // Save automatically upon generation (if user is authenticated)
-      if (currentUser) {
-        await saveProfile(data);
-      }
-
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -198,8 +269,9 @@ const App: React.FC = () => {
         dob: date, // Using state variable 'date' which holds DOB
         time: time,
         location: inputType === 'location' ? location : `${latitude}, ${longitude}`,
-        lat: inputType === 'latlon' ? parseFloat(latitude) : undefined,
-        lon: inputType === 'latlon' ? parseFloat(longitude) : undefined,
+        // Fix: Use geocoded coords from response if we used name input
+        lat: inputType === 'latlon' ? parseFloat(latitude) : data.latitude,
+        lon: inputType === 'latlon' ? parseFloat(longitude) : data.longitude,
         locationType: inputType
       };
 
@@ -274,7 +346,7 @@ const App: React.FC = () => {
   };
 
   const handleDownloadPdf = async () => {
-    if (!reportRef.current || !horoscope) return;
+    if (!reportRef.current || (!horoscope && !compatibilityResult)) return;
     setIsDownloading(true);
 
     try {
@@ -290,22 +362,15 @@ const App: React.FC = () => {
       }
 
       const canvas = await html2canvas(element, {
-        scale: 1.5, // Reduced scale for better performance and smaller file size
+        scale: 1.5,
         useCORS: true,
         backgroundColor: isVedicCurrent ? '#ffffff' : '#0f172a',
         logging: false,
-        onclone: (clonedDoc) => {
-          const clonedElement = clonedDoc.getElementById('horoscope-display');
-          if (clonedElement) {
-            // Optional: Adjust styles if needed
-          }
-        }
       });
 
       // Cleanup styles
       element.classList.remove('pdf-export-mode', 'theme-vedic', 'theme-western');
 
-      // Use JPEG with compression to drastically reduce file size
       const imgData = canvas.toDataURL('image/jpeg', 0.8);
       const pdf = new jsPDF('p', 'mm', 'a4');
       const pdfWidth = pdf.internal.pageSize.getWidth();
@@ -313,11 +378,9 @@ const App: React.FC = () => {
 
       const imgWidth = canvas.width;
       const imgHeight = canvas.height;
-
       const ratio = pdfWidth / imgWidth;
       const imgHeightScaled = imgHeight * ratio;
 
-      // Handle multi-page PDF if content is too long
       let heightLeft = imgHeightScaled;
       let position = 0;
       let pageHeight = pdfHeight;
@@ -332,7 +395,11 @@ const App: React.FC = () => {
         heightLeft -= pageHeight;
       }
 
-      pdf.save(`${horoscope.name}_chart.pdf`);
+      const fileName = mode === 'single' && horoscope
+        ? `${horoscope.name}_chart.pdf`
+        : `compatibility_${name}_${name2}_match.pdf`;
+
+      pdf.save(fileName);
 
     } catch (error) {
       console.error('PDF Generation Error:', error);
@@ -353,6 +420,47 @@ const App: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleRecoverData = async () => {
+    if (!currentUser) return;
+    const oldUid = 'j9zLLhrFSJdRRGvmCT66jfhAwxM2'; // User's previous ID
+    if (confirm(`Attempt to recover data from previous session (${oldUid})?`)) {
+      try {
+        setIsLoading(true);
+        const oldProfiles = await getUserProfiles(oldUid);
+        console.log(`Found ${oldProfiles.length} profiles from old session.`);
+
+        if (oldProfiles.length === 0) {
+          alert("No data found in the previous session.");
+          return;
+        }
+
+        let count = 0;
+        const recoveredNames: string[] = [];
+        for (const p of oldProfiles) {
+          // Check if we already have this profile to avoid duplicates
+          const exists = savedProfiles.find(existing => existing.name === p.name && existing.data?.astrologySystem === p.data?.astrologySystem);
+          if (!exists) {
+            await saveUserProfile(currentUser.uid, p);
+            recoveredNames.push(p.name);
+            count++;
+          }
+        }
+
+        await loadProfiles(currentUser.uid);
+        if (count > 0) {
+          alert(`Successfully recovered ${count} profiles from your previous session!\n\nRecovered:\n- ${recoveredNames.join('\n- ')}`);
+        } else {
+          alert("No new profiles to recover. All profiles from the old session already exist in your current list.");
+        }
+      } catch (e: any) {
+        console.error("Recovery failed:", e);
+        alert("Recovery failed: " + e.message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
   };
 
   const handleImportClick = () => {
@@ -433,6 +541,30 @@ const App: React.FC = () => {
             <p className={`${theme.textMuted} text-lg`}>
               Uncover your cosmic blueprint. Choose your system and enter your birth details.
             </p>
+
+            {/* Mode Switcher */}
+            <div className="flex justify-center mt-6">
+              <div className={`flex p-1 rounded-xl ${isVedic ? 'bg-amber-100/50' : 'bg-slate-800/50'} border ${theme.panelBorder}`}>
+                <button
+                  onClick={() => { setMode('single'); setCompatibilityResult(null); setHoroscope(null); }}
+                  className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${mode === 'single'
+                    ? (isVedic ? 'bg-amber-700 text-white shadow-lg' : 'bg-indigo-600 text-white shadow-lg')
+                    : `${theme.textMuted} hover:opacity-80`
+                    }`}
+                >
+                  Single Analysis
+                </button>
+                <button
+                  onClick={() => { setMode('compatibility'); setCompatibilityResult(null); setHoroscope(null); }}
+                  className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${mode === 'compatibility'
+                    ? (isVedic ? 'bg-red-700 text-white shadow-lg' : 'bg-pink-600 text-white shadow-lg')
+                    : `${theme.textMuted} hover:opacity-80`
+                    }`}
+                >
+                  Compatibility Match
+                </button>
+              </div>
+            </div>
             {/* Header Actions: Admin, Import, Export */}
             <div className="absolute top-0 right-0 flex gap-2">
               <button
@@ -452,6 +584,16 @@ const App: React.FC = () => {
                 accept=".json"
                 className="hidden"
               />
+              <button
+                onClick={handleRecoverData}
+                title="Recover Lost Session"
+                className={`p-1 rounded-md transition-colors shadow-sm ${isVedic
+                  ? 'text-amber-900 bg-amber-200/50 hover:bg-amber-200 border border-amber-300'
+                  : 'text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600'
+                  }`}
+              >
+                <RefreshCcw className="w-4 h-4" />
+              </button>
               <button
                 onClick={handleExportProfiles}
                 title="Export Backup"
@@ -648,17 +790,108 @@ const App: React.FC = () => {
                       )}
                     </div>
                   </div>
+
+                  {/* Person 2 Fields for Compatibility Mode */}
+                  {mode === 'compatibility' && (
+                    <div className={`mt-10 pt-10 border-t ${theme.panelBorder} space-y-6 animate-fade-in`}>
+                      <div className="flex items-center gap-3 mb-4">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold ${isVedic ? 'bg-red-100 text-red-800' : 'bg-pink-100 text-pink-800'}`}>2</div>
+                        <h3 className="text-xl font-bold">Partner Details</h3>
+                      </div>
+
+                      <div>
+                        <label htmlFor="name2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Partner Name</label>
+                        <input
+                          id="name2"
+                          type="text"
+                          value={name2}
+                          onChange={handleNameChange2}
+                          list="saved-names"
+                          placeholder="Partner's name..."
+                          autoComplete="off"
+                          className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                          required={mode === 'compatibility'}
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="relationshipType" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Relationship Type</label>
+                        <select
+                          id="relationshipType"
+                          value={relationshipType}
+                          onChange={(e) => setRelationshipType(e.target.value)}
+                          className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                        >
+                          <option value="Romantic">Romantic Partner</option>
+                          <option value="Business">Business Partner</option>
+                          <option value="Friend">Friendship</option>
+                          <option value="Family">Family Member</option>
+                          <option value="Parent/Child">Parent/Child</option>
+                          <option value="Mentor/Student">Mentor/Student</option>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div>
+                          <label htmlFor="date2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Date of Birth</label>
+                          <input
+                            id="date2"
+                            type="date"
+                            value={date2}
+                            onChange={(e) => setDate2(e.target.value)}
+                            className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                            required={mode === 'compatibility'}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="time2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Time of Birth</label>
+                          <input
+                            id="time2"
+                            type="time"
+                            value={time2}
+                            onChange={(e) => setTime2(e.target.value)}
+                            className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                            required={mode === 'compatibility'}
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between items-center mb-2">
+                            <label className={`block text-sm font-medium ${theme.textMuted}`}>Birth Place</label>
+                            <div className={`flex items-center text-xs rounded-md border ${theme.inputBorder} overflow-hidden`}>
+                              <button type="button" onClick={() => setInputType2('location')} className={`px-2 py-0.5 transition-colors ${inputType2 === 'location' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>Name</button>
+                              <button type="button" onClick={() => setInputType2('latlon')} className={`px-2 py-0.5 transition-colors ${inputType2 === 'latlon' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>Lat/Lon</button>
+                            </div>
+                          </div>
+                          {inputType2 === 'location' ? (
+                            <input
+                              type="text"
+                              value={location2}
+                              onChange={(e) => setLocation2(e.target.value)}
+                              placeholder="e.g., London, UK"
+                              className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                              required={mode === 'compatibility' && inputType2 === 'location'}
+                            />
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <input type="text" value={latitude2} onChange={(e) => setLatitude2(e.target.value)} placeholder="Lat" className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`} required={mode === 'compatibility' && inputType2 === 'latlon'} />
+                              <input type="text" value={longitude2} onChange={(e) => setLongitude2(e.target.value)} placeholder="Lon" className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`} required={mode === 'compatibility' && inputType2 === 'latlon'} />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </form>
                 <button
                   type="submit"
                   onClick={handleSubmit}
                   disabled={isLoading}
-                  className={`w-full flex items-center justify-center gap-2 font-semibold py-3 px-6 rounded-md transition-transform transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${astrologySystem === 'Western'
-                    ? 'bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white'
-                    : 'bg-red-800 hover:bg-red-700 disabled:bg-red-900 text-white'
+                  className={`w-full flex items-center justify-center gap-2 font-semibold py-3 px-6 rounded-md transition-transform transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${mode === 'compatibility'
+                    ? (isVedic ? 'bg-red-800 hover:bg-red-700' : 'bg-pink-600 hover:bg-pink-500')
+                    : (astrologySystem === 'Western' ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-red-800 hover:bg-red-700')
                     }`}
                 >
-                  {isLoading ? 'Calculating the Cosmos...' : 'Generate Chart'}
+                  {isLoading ? 'Consulting the Stars...' : (mode === 'single' ? 'Generate Chart' : 'Check Compatibility')}
                   {!isLoading && <SparklesIcon className="w-5 h-5" />}
                 </button>
               </div>
@@ -669,6 +902,7 @@ const App: React.FC = () => {
 
                 <div ref={reportRef}>
                   {horoscope && <HoroscopeDisplay horoscopeData={horoscope} />}
+                  {compatibilityResult && <CompatibilityDisplay data={compatibilityResult} isVedic={isVedic} />}
                 </div>
 
                 {horoscope && !isLoading && (
@@ -687,9 +921,9 @@ const App: React.FC = () => {
                   </div>
                 )}
 
-                {horoscope && !isLoading && (
+                {(horoscope || compatibilityResult) && !isLoading && (
                   <div className="mt-8 w-full">
-                    <Chatbot horoscopeData={horoscope} isVedic={isVedic} />
+                    <Chatbot context={horoscope || compatibilityResult!} isVedic={isVedic} />
                   </div>
                 )}
               </div>

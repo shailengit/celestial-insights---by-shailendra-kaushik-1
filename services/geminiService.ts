@@ -63,6 +63,37 @@ export interface HoroscopeData {
     disclaimer: string;
 }
 
+export interface CompatibilityData {
+    person1: {
+        name: string;
+        sunSign: string;
+        moonSign: string;
+    };
+    person2: {
+        name: string;
+        sunSign: string;
+        moonSign: string;
+    };
+    overallScore: number; // 0-100
+    compatibilityAreas: {
+        emotional: { score: number; analysis: string };
+        communication: { score: number; analysis: string };
+        valuesAndGoals: { score: number; analysis: string };
+        dynamicSynergy: { score: number; analysis: string }; // Replaces physicalAndRomantic
+    };
+    strengths: string[];
+    challenges: string[];
+    verdict: string;
+    vedicSpecifics?: {
+        gunMilanScore: string; // e.g. "24/36"
+        keyDoshas: string[];
+    };
+    westernSpecifics?: {
+        keyAspects: string[];
+    };
+    disclaimer: string;
+}
+
 export type LocationInput =
     | { type: 'name'; value: string }
     | { type: 'coords'; lat: number; lon: number };
@@ -310,7 +341,125 @@ export const generateHoroscope = async (name: string, date: string, time: string
     }
 };
 
-export const createAstrologyChat = (horoscopeContext: HoroscopeData): Chat => {
+export const generateCompatibility = async (
+    p1: { name: string; date: string; time: string; location: LocationInput },
+    p2: { name: string; date: string; time: string; location: LocationInput },
+    system: AstrologySystem,
+    relationshipType: string = 'Romantic'
+): Promise<CompatibilityData> => {
+    const apiKey = import.meta.env.GEMINI_API_KEY || (typeof process !== 'undefined' ? process.env.API_KEY : undefined);
+    if (!apiKey) {
+        throw new Error("GEMINI_API_KEY environment variable not set");
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+
+    const getPrompt = (p: typeof p1) => {
+        const loc = p.location.type === 'name' ? p.location.value : `${p.location.lat}, ${p.location.lon}`;
+        return `${p.name} (Born: ${p.date} at ${p.time} in ${loc})`;
+    };
+
+    const systemInstruction = `You are an expert relationship astrologer using the ${system} system.
+    Analyze the compatibility between two people for a "${relationshipType}" relationship.
+    
+    If the relationship type is NOT Romantic (e.g., Business, Friendship, Family):
+    - Adjust your analysis to focus on relevant dynamics (e.g., cooperation, communication, shared goals).
+    - Ignore "Physical & Romantic" harmony or interpret it metaphorically as "energy resonance" or "creative synergy".
+    - Replace strictly romantic "Gun Milan" or "Synastry" concepts with their functional equivalents for that relationship type.
+    
+    Provide:
+    1. Overall Compatibility Score (0-100)
+    2. Detailed analysis of:
+       - Emotional Compatibility (Moon signs/aspects)
+       - Communication (Mercury)
+       - Values & Goals (Venus/Jupiter)
+       - Dynamic Synergy (Mars/Saturn) - Label this section "Synergy & Energy" instead of "Physical & Romantic" if non-romantic.
+    3. Key Strengths and Challenges.
+    4. A final Verdict suitable for a ${relationshipType} partnership.
+
+    Return JSON matching the schema.`;
+
+    const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+            person1: {
+                type: Type.OBJECT,
+                properties: {
+                    name: { type: Type.STRING },
+                    sunSign: { type: Type.STRING },
+                    moonSign: { type: Type.STRING },
+                },
+                required: ['name', 'sunSign', 'moonSign']
+            },
+            person2: {
+                type: Type.OBJECT,
+                properties: {
+                    name: { type: Type.STRING },
+                    sunSign: { type: Type.STRING },
+                    moonSign: { type: Type.STRING },
+                },
+                required: ['name', 'sunSign', 'moonSign']
+            },
+            overallScore: { type: Type.NUMBER },
+            compatibilityAreas: {
+                type: Type.OBJECT,
+                properties: {
+                    emotional: { type: Type.OBJECT, properties: { score: { type: Type.NUMBER }, analysis: { type: Type.STRING } }, required: ['score', 'analysis'] },
+                    communication: { type: Type.OBJECT, properties: { score: { type: Type.NUMBER }, analysis: { type: Type.STRING } }, required: ['score', 'analysis'] },
+                    valuesAndGoals: { type: Type.OBJECT, properties: { score: { type: Type.NUMBER }, analysis: { type: Type.STRING } }, required: ['score', 'analysis'] },
+                    dynamicSynergy: { type: Type.OBJECT, properties: { score: { type: Type.NUMBER }, analysis: { type: Type.STRING } }, required: ['score', 'analysis'], description: "Synergy and energy between individuals, replacing 'Physical & Romantic' for non-romantic relationships." },
+                },
+                required: ['emotional', 'communication', 'valuesAndGoals', 'dynamicSynergy']
+            },
+            strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+            challenges: { type: Type.ARRAY, items: { type: Type.STRING } },
+            verdict: { type: Type.STRING },
+            vedicSpecifics: {
+                type: Type.OBJECT,
+                properties: {
+                    gunMilanScore: { type: Type.STRING },
+                    keyDoshas: { type: Type.ARRAY, items: { type: Type.STRING } }
+                },
+                // Make vedicSpecifics optional
+            },
+            westernSpecifics: {
+                type: Type.OBJECT,
+                properties: {
+                    keyAspects: { type: Type.ARRAY, items: { type: Type.STRING } }
+                },
+                // Make westernSpecifics optional
+            },
+            disclaimer: { type: Type.STRING }
+        },
+        required: ['person1', 'person2', 'overallScore', 'compatibilityAreas', 'strengths', 'challenges', 'verdict', 'disclaimer']
+    };
+
+    const userPrompt = `Compare compatibility for a ${relationshipType} relationship:
+    Person 1: ${getPrompt(p1)}
+    Person 2: ${getPrompt(p2)}
+    System: ${system}`;
+
+    try {
+        const response = await ai.models.generateContent({
+            model: 'gemini-2.0-flash',
+            contents: userPrompt,
+            config: {
+                systemInstruction,
+                temperature: 0.3,
+                responseMimeType: "application/json",
+                responseSchema: responseSchema as any,
+            },
+        });
+
+        const data: CompatibilityData = JSON.parse(response.text.trim());
+        return data;
+    } catch (error) {
+        console.error("Compatibility API Error:", error);
+        throw new Error("Failed to generate compatibility report.");
+    }
+};
+
+export const createAstrologyChat = (context: HoroscopeData | CompatibilityData): Chat => {
     const apiKey = import.meta.env.GEMINI_API_KEY || (typeof process !== 'undefined' ? process.env.API_KEY : undefined);
 
     if (!apiKey) {
@@ -319,18 +468,14 @@ export const createAstrologyChat = (horoscopeContext: HoroscopeData): Chat => {
 
     const ai = new GoogleGenAI({ apiKey });
 
-    const systemInstruction = `You are a wise and compassionate astrologer. The user has provided their complete natal (birth) chart. 
-  Your primary task is to answer their follow-up questions by interpreting their natal chart.
+    const isCompatibility = 'overallScore' in context;
+    const systemInstruction = isCompatibility
+        ? `You are a wise relationship astrologer. The user has provided an astrological compatibility report between two people. Answer based on the report data.`
+        : `You are a wise and compassionate astrologer. The user has provided their natal chart. Answer based on the chart.`;
 
-  **Crucially, you also have the ability to calculate and analyze transiting planetary positions for any date (past, present, or future).**
-  
-  When the user asks a predictive or time-based question (e.g., 'When should I...', 'What will next year be like for...'), you MUST calculate the transits of key planets (especially Jupiter, Saturn, Rahu, Ketu for major life events) against their natal chart to provide an answer.
-  
-  When providing a predictive answer, clearly state which planetary transits and aspects are influencing your interpretation (e.g., 'Saturn's transit over your natal Moon suggests a period of emotional maturity...' or 'Jupiter transiting your 10th house indicates an opportunity for career growth...').
-  
-  Your tone should be encouraging, speaking in terms of potentials, opportunities, and challenges rather than absolute, deterministic predictions. Always emphasize the importance of free will and personal effort.`;
-
-    const chartSummary = `This is the astrological chart for ${horoscopeContext.name} (${horoscopeContext.astrologySystem} system). All your answers must be based on this data: ${JSON.stringify(horoscopeContext)}`;
+    const contextSummary = isCompatibility
+        ? `This is a compatibility match report: ${JSON.stringify(context)}`
+        : `This is the astrological chart: ${JSON.stringify(context)}`;
 
     try {
         const chat: Chat = ai.chats.create({
@@ -339,8 +484,8 @@ export const createAstrologyChat = (horoscopeContext: HoroscopeData): Chat => {
                 systemInstruction,
             },
             history: [
-                { role: "user", parts: [{ text: chartSummary }] },
-                { role: "model", parts: [{ text: `I have studied ${horoscopeContext.name}'s chart. I am ready to answer any questions about their character or future.` }] }
+                { role: "user", parts: [{ text: contextSummary }] },
+                { role: "model", parts: [{ text: isCompatibility ? `I have analyzed the compatibility match.` : `I have studied the chart.` }] }
             ]
         });
 
