@@ -1,11 +1,12 @@
 import React from 'react';
-import type { HoroscopeData } from '../services/geminiService';
+import type { HoroscopeData } from '../types';
 import { SunIcon } from './icons/SunIcon';
 import { MoonIcon } from './icons/MoonIcon';
 import { AstrologyIcon } from './icons/AstrologyIcon';
 import { NakshatraIcon } from './icons/NakshatraIcon';
 import { PlanetaryTable } from './PlanetaryTable';
 import { NorthIndianChart } from './NorthIndianChart';
+import { VargaCharts } from './VargaCharts';
 import { WesternChart } from './WesternChart';
 
 interface HoroscopeDisplayProps {
@@ -19,24 +20,24 @@ const InfoCard: React.FC<{
     color: string;
     isVedic: boolean;
 }> = ({ icon, title, value, color, isVedic }) => (
-    <div className={`flex flex-col items-center justify-center text-center ${isVedic ? 'bg-amber-100' : 'bg-slate-800'} p-4 rounded-lg border ${isVedic ? 'border-amber-200' : 'border-slate-700'} h-full`}>
+    <div className={`flex flex-col items-center justify-center text-center ${isVedic ? 'bg-white/[0.04] border-amber-500/20' : 'bg-slate-800 border-slate-700'} p-4 rounded-lg border h-full`}>
         <div className={`mb-2 ${color}`}>{icon}</div>
-        <p className={`text-sm ${isVedic ? 'text-slate-600' : 'text-slate-400'} font-medium`}>{title}</p>
-        <p className={`text-lg font-semibold ${isVedic ? 'text-slate-900' : 'text-white'}`}>{value}</p>
+        <p className={`text-sm ${isVedic ? 'text-slate-400' : 'text-slate-400'} font-medium`}>{title}</p>
+        <p className={`text-lg font-semibold ${isVedic ? 'text-amber-50' : 'text-white'}`}>{value}</p>
     </div>
 );
 
 const AnalysisSection: React.FC<{ title: string; content: string; isVedic: boolean; }> = ({ title, content, isVedic }) => (
     <div>
-        <h4 className={`text-lg font-semibold ${isVedic ? 'text-red-800' : 'text-indigo-300'} mb-2`}>{title}</h4>
-        <p className={`${isVedic ? 'text-slate-700' : 'text-slate-300'} leading-relaxed report-text-fix`}>{content}</p>
+        <h4 className={`text-lg font-semibold ${isVedic ? 'text-amber-300' : 'text-indigo-300'} mb-2`}>{title}</h4>
+        <p className={`${isVedic ? 'text-slate-300' : 'text-slate-300'} leading-relaxed report-text-fix`}>{content}</p>
     </div>
 );
 
 const ForecastItem: React.FC<{ title: string; content: string; isVedic: boolean; }> = ({ title, content, isVedic }) => (
     <div>
-        <h5 className={`font-semibold ${isVedic ? 'text-amber-800' : 'text-indigo-400'} mb-1`}>{title}</h5>
-        <p className={`${isVedic ? 'text-slate-700' : 'text-slate-300'} text-sm leading-relaxed report-text-fix`}>{content}</p>
+        <h5 className={`font-semibold ${isVedic ? 'text-amber-300' : 'text-indigo-400'} mb-1`}>{title}</h5>
+        <p className={`${isVedic ? 'text-slate-300' : 'text-slate-300'} text-sm leading-relaxed report-text-fix`}>{content}</p>
     </div>
 );
 
@@ -59,34 +60,35 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
         tenYearOutlook,
         lifeManeuverGuidance,
         d9Chart,
+        vargas,
         transits,
         disclaimer
     } = horoscopeData;
 
     const isVedic = astrologySystem === 'Vedic';
     const theme = {
-        panelBg: isVedic ? 'bg-amber-50' : 'bg-slate-800/50 backdrop-blur-sm',
-        panelBorder: isVedic ? 'border-amber-200' : 'border-slate-700',
-        headingColor: isVedic ? 'from-amber-700 to-red-800' : 'from-indigo-300 to-purple-300',
-        subHeading: isVedic ? 'text-red-800' : 'text-indigo-300',
-        subHeadingVedic: isVedic ? 'text-red-800' : 'text-teal-300',
-        categoryTitle: isVedic ? 'text-amber-800 uppercase tracking-wider' : 'text-indigo-400 uppercase tracking-wider',
-        disclaimerText: isVedic ? 'text-slate-500' : 'text-slate-500',
-        analysisBg: isVedic ? 'bg-amber-100' : 'bg-slate-900/50',
-        westernPlanetBg: 'bg-slate-900/50',
-        westernPlanetText: isVedic ? 'text-red-800' : 'text-indigo-400',
-        guidanceBg: isVedic ? 'bg-gradient-to-br from-orange-100 to-amber-50' : 'bg-gradient-to-br from-indigo-950 to-slate-900',
-        guidanceBorder: isVedic ? 'border-orange-300' : 'border-indigo-600',
+        panelBg: 'glass-strong',
+        panelBorder: isVedic ? 'border-amber-500/20' : 'border-indigo-500/20',
+        headingColor: isVedic ? 'from-amber-200 via-yellow-200 to-orange-200' : 'from-indigo-200 via-violet-200 to-fuchsia-200',
+        subHeading: isVedic ? 'text-amber-300' : 'text-indigo-300',
+        subHeadingVedic: isVedic ? 'text-amber-300' : 'text-teal-300',
+        categoryTitle: isVedic ? 'text-amber-400 uppercase tracking-wider' : 'text-indigo-400 uppercase tracking-wider',
+        disclaimerText: 'text-slate-500',
+        analysisBg: 'bg-white/[0.03]',
+        westernPlanetBg: 'bg-white/[0.04]',
+        westernPlanetText: isVedic ? 'text-amber-300' : 'text-indigo-300',
+        guidanceBg: isVedic ? 'bg-gradient-to-br from-amber-900/30 to-orange-900/20' : 'bg-gradient-to-br from-indigo-900/40 to-slate-900/40',
+        guidanceBorder: isVedic ? 'border-amber-500/30' : 'border-indigo-500/30',
     };
 
     return (
         <div className={`${theme.panelBg} ${theme.panelBorder} border rounded-lg shadow-2xl p-6 md:p-8 animate-fade-in space-y-8`}>
 
-            <div className="text-center">
+            <div className="text-center pdf-section">
                 <h2 className={`text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r ${theme.headingColor} mb-1`}>
                     Natal Chart for {name}
                 </h2>
-                <p className={`text-sm ${isVedic ? 'text-slate-600' : 'text-slate-400'}`}>
+                <p className={`text-sm ${isVedic ? 'text-slate-400' : 'text-slate-400'}`}>
                     {location} ({latitude.toFixed(4)}°, {longitude.toFixed(4)}°)
                 </p>
                 <p className={`text-sm font-semibold ${theme.categoryTitle} mt-2`}>
@@ -95,7 +97,7 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
             </div>
 
             {/* Cosmic Identity Section */}
-            <div>
+            <div className="pdf-section">
                 <h3 className={`text-2xl font-bold text-center text-transparent bg-clip-text bg-gradient-to-r ${theme.headingColor} mb-6`}>
                     Your Cosmic Identity
                 </h3>
@@ -111,24 +113,24 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
 
             {/* Strategic Life Maneuvering - NEW SECTION */}
             {lifeManeuverGuidance && (
-                <div className={`${theme.guidanceBg} ${theme.guidanceBorder} border-2 rounded-xl p-6 shadow-lg transform transition-all hover:scale-[1.01]`}>
+                <div className={`${theme.guidanceBg} ${theme.guidanceBorder} border-2 rounded-xl p-6 shadow-lg transform transition-all hover:scale-[1.01] pdf-section`}>
                     <div className="flex items-center gap-3 mb-3">
-                        <div className={`p-2 rounded-full ${isVedic ? 'bg-orange-200 text-orange-800' : 'bg-indigo-800 text-indigo-300'}`}>
+                        <div className={`p-2 rounded-full ${isVedic ? 'bg-amber-500/20 text-amber-300' : 'bg-indigo-800 text-indigo-300'}`}>
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.59 14.37a6 6 0 0 1-5.58 3.84c-3.37 0-6.1-2.73-6.1-6.1s2.73-6.1 6.1-6.1c1.68 0 3.23.68 4.34 1.78l5.66 5.66m-9.19-2.83 5.66 5.66" />
                             </svg>
                         </div>
-                        <h3 className={`text-xl font-bold ${isVedic ? 'text-orange-900' : 'text-white'}`}>Strategic Life Maneuver</h3>
+                        <h3 className={`text-xl font-bold ${isVedic ? 'text-amber-200' : 'text-white'}`}>Strategic Life Maneuver</h3>
                     </div>
                     <div className="space-y-3">
                         <div>
-                            <span className={`text-xs font-bold uppercase tracking-wider ${isVedic ? 'text-orange-700' : 'text-indigo-400'}`}>Critical Focus Area</span>
-                            <p className={`text-lg font-semibold ${isVedic ? 'text-slate-900' : 'text-indigo-100'}`}>{lifeManeuverGuidance.focusArea}</p>
+                            <span className={`text-xs font-bold uppercase tracking-wider ${isVedic ? 'text-amber-400' : 'text-indigo-400'}`}>Critical Focus Area</span>
+                            <p className={`text-lg font-semibold ${isVedic ? 'text-amber-50' : 'text-indigo-100'}`}>{lifeManeuverGuidance.focusArea}</p>
                         </div>
-                        <div className={`h-px w-full ${isVedic ? 'bg-orange-200' : 'bg-indigo-800'}`}></div>
+                        <div className={`h-px w-full ${isVedic ? 'bg-amber-500/30' : 'bg-indigo-800'}`}></div>
                         <div>
-                            <span className={`text-xs font-bold uppercase tracking-wider ${isVedic ? 'text-orange-700' : 'text-indigo-400'}`}>The Strategy</span>
-                            <p className={`${isVedic ? 'text-slate-800' : 'text-slate-300'} italic leading-relaxed`}>"{lifeManeuverGuidance.actionableAdvice}"</p>
+                            <span className={`text-xs font-bold uppercase tracking-wider ${isVedic ? 'text-amber-400' : 'text-indigo-400'}`}>The Strategy</span>
+                            <p className={`${isVedic ? 'text-amber-100/90' : 'text-slate-300'} italic leading-relaxed`}>"{lifeManeuverGuidance.actionableAdvice}"</p>
                         </div>
                     </div>
                 </div>
@@ -138,13 +140,13 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
             <div className={`grid grid-cols-1 ${isVedic ? '' : 'lg:grid-cols-2'} gap-8 items-start`}>
 
                 {/* Visual Charts Column */}
-                <div className={`order-1 ${isVedic ? '' : 'lg:order-2'} space-y-8`}>
+                <div className={`order-1 ${isVedic ? '' : 'lg:order-2'} space-y-8 pdf-section`}>
                     {/* Primary Birth Chart */}
                     <div>
                         <h3 className={`text-xl font-semibold ${isVedic ? theme.subHeadingVedic : theme.subHeading} mb-4`}>
                             {isVedic ? 'Birth Chart (Rashi D-1)' : 'Birth Chart (Western Wheel)'}
                         </h3>
-                        <div className={`rounded-lg overflow-hidden shadow-sm flex justify-center ${isVedic ? 'border border-amber-200' : ''}`}>
+                        <div id="chart-main-visual" className={`rounded-lg overflow-hidden shadow-sm flex justify-center ${isVedic ? 'border border-amber-200' : ''}`}>
                             {isVedic ? (
                                 <NorthIndianChart title="D-1 Rashi Chakra" ascendantSign={ascendantSign} planetaryPositions={planetaryPositions} />
                             ) : (
@@ -159,7 +161,7 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                             <h3 className={`text-xl font-semibold ${theme.subHeadingVedic} mb-4`}>
                                 Navamsa Chart (D-9)
                             </h3>
-                            <div className="rounded-lg overflow-hidden shadow-sm flex justify-center border border-amber-200">
+                            <div id="chart-d9-visual" className="rounded-lg overflow-hidden shadow-sm flex justify-center border border-amber-200">
                                 <NorthIndianChart
                                     title="D-9 Navamsa (Strength & Marriage)"
                                     planetaryPositions={d9Chart}
@@ -172,7 +174,7 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                 </div>
 
                 {/* Data Column */}
-                <div className={`order-2 ${isVedic ? '' : 'lg:order-1'}`}>
+                <div className={`order-2 ${isVedic ? '' : 'lg:order-1'} pdf-section`}>
                     <h3 className={`text-xl font-semibold ${isVedic ? theme.subHeadingVedic : theme.subHeading} mb-4`}>
                         {isVedic ? 'Planetary Details' : 'Planetary Positions'}
                     </h3>
@@ -200,12 +202,12 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                             </h3>
                             <div className="space-y-3">
                                 {transits.map((transit) => (
-                                    <div key={transit.planet} className={`${isVedic ? 'bg-amber-100 border-amber-200' : 'bg-slate-900/40 border-slate-700'} p-3 rounded-lg border`}>
+                                    <div key={transit.planet} className={`${isVedic ? 'bg-white/[0.04] border-amber-500/20' : 'bg-slate-900/40 border-slate-700'} p-3 rounded-lg border`}>
                                         <div className="flex justify-between items-center mb-1">
-                                            <span className={`font-bold ${isVedic ? 'text-slate-800' : 'text-indigo-300'}`}>{transit.planet}</span>
-                                            <span className={`text-xs px-2 py-0.5 rounded-full ${isVedic ? 'bg-orange-200 text-orange-900' : 'bg-indigo-900 text-indigo-200'}`}>in {transit.currentSign}</span>
+                                            <span className={`font-bold ${isVedic ? 'text-amber-200' : 'text-indigo-300'}`}>{transit.planet}</span>
+                                            <span className={`text-xs px-2 py-0.5 rounded-full ${isVedic ? 'bg-amber-500/20 text-amber-300' : 'bg-indigo-900 text-indigo-200'}`}>in {transit.currentSign}</span>
                                         </div>
-                                        <p className={`text-sm italic ${isVedic ? 'text-slate-700' : 'text-slate-400'}`}>{transit.impact}</p>
+                                        <p className={`text-sm italic ${isVedic ? 'text-slate-300' : 'text-slate-400'}`}>{transit.impact}</p>
                                     </div>
                                 ))}
                             </div>
@@ -214,14 +216,19 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                 </div>
             </div>
 
+            {/* Divisional Charts (Vargas) — Vedic */}
+            {isVedic && vargas && (
+                <VargaCharts vargas={vargas} />
+            )}
+
             {/* General Outlook Section */}
-            <div>
+            <div className="pdf-section">
                 <h3 className={`text-xl font-semibold ${theme.subHeading} mb-4`}>General Outlook</h3>
-                <p className={`${isVedic ? 'text-slate-700' : 'text-slate-300'} leading-relaxed ${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder} report-text-fix`}>{generalOutlook}</p>
+                <p className={`${isVedic ? 'text-slate-300' : 'text-slate-300'} leading-relaxed ${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder} report-text-fix`}>{generalOutlook}</p>
             </div>
 
             {/* Character Analysis Section */}
-            <div>
+            <div className="pdf-section">
                 <h3 className={`text-xl font-semibold ${theme.subHeading} mb-4`}>Character Analysis</h3>
                 <div className={`space-y-4 ${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder}`}>
                     <AnalysisSection title="Core Traits" content={characterAnalysis.coreTraits} isVedic={isVedic} />
@@ -235,8 +242,8 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                 <h3 className={`text-xl font-semibold ${theme.subHeading} mb-4`}>Yearly Forecast</h3>
                 <div className="space-y-6">
                     {yearlyForecasts.map((forecast) => (
-                        <div key={forecast.year} className={`${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder}`}>
-                            <h4 className={`text-lg font-bold ${isVedic ? 'text-red-900' : 'text-indigo-200'} mb-3`}>
+                        <div key={forecast.year} className={`${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder} pdf-section`}>
+                            <h4 className={`text-lg font-bold ${isVedic ? 'text-amber-200' : 'text-indigo-200'} mb-3`}>
                                 Outlook for {forecast.year}
                             </h4>
                             <div className="space-y-3">
@@ -251,9 +258,9 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
             </div>
 
             {/* Ten Year Outlook Section */}
-            <div>
+            <div className="pdf-section">
                 <h3 className={`text-xl font-semibold ${theme.subHeading} mb-4`}>Decade at a Glance: 2025-2035</h3>
-                <p className={`${isVedic ? 'text-slate-700' : 'text-slate-300'} leading-relaxed ${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder} report-text-fix`}>{tenYearOutlook}</p>
+                <p className={`${isVedic ? 'text-slate-300' : 'text-slate-300'} leading-relaxed ${theme.analysisBg} p-4 rounded-lg border ${theme.panelBorder} report-text-fix`}>{tenYearOutlook}</p>
             </div>
 
             {/* Disclaimer */}

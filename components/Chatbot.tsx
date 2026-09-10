@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { HoroscopeData, CompatibilityData, createAstrologyChat } from '../services/geminiService';
-import type { Chat } from '@google/genai';
+import { createAstrologyChat, OllamaChat } from '../services/ollamaService';
+import { HoroscopeData, CompatibilityData } from '../types';
 import { SendIcon } from './icons/SendIcon';
 
 interface ChatbotProps {
@@ -27,7 +27,7 @@ export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Use a ref to persist the chat session across renders without triggering re-renders
-  const chatSessionRef = useRef<Chat | null>(null);
+  const chatSessionRef = useRef<OllamaChat | null>(null);
 
   // Initialize chat session when context changes
   useEffect(() => {
@@ -80,16 +80,16 @@ export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
   };
 
   const theme = {
-    panelBg: isVedic ? 'bg-amber-50' : 'bg-slate-800/50 backdrop-blur-sm',
-    panelBorder: isVedic ? 'border-amber-200' : 'border-slate-700',
-    headerGradient: isVedic ? 'from-amber-700 to-red-800' : 'from-indigo-300 to-purple-300',
-    inputBg: isVedic ? 'bg-white' : 'bg-slate-700',
-    inputBorder: isVedic ? 'border-amber-300' : 'border-slate-600',
+    panelBg: 'glass-strong',
+    panelBorder: isVedic ? 'border-amber-500/20' : 'border-indigo-500/20',
+    headerGradient: isVedic ? 'from-amber-200 via-yellow-200 to-orange-200' : 'from-indigo-200 via-violet-200 to-fuchsia-200',
+    inputBg: 'bg-white/[0.06]',
+    inputBorder: isVedic ? 'border-amber-500/30' : 'border-indigo-500/30',
     focusRing: isVedic ? 'focus:ring-amber-500' : 'focus:ring-indigo-500',
-    buttonColor: isVedic ? 'bg-red-800 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-500',
-    userBubble: isVedic ? 'bg-red-100 text-slate-800' : 'bg-indigo-500 text-white',
-    aiBubble: isVedic ? 'bg-amber-100 text-slate-800' : 'bg-slate-700 text-slate-200',
-    errorBubble: 'bg-red-900/50 text-red-300 border border-red-700',
+    buttonColor: isVedic ? 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500' : 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500',
+    userBubble: isVedic ? 'bg-gradient-to-br from-amber-600 to-orange-600 text-white' : 'bg-gradient-to-br from-indigo-600 to-fuchsia-600 text-white',
+    aiBubble: isVedic ? 'bg-amber-500/10 text-amber-100 border border-amber-500/20' : 'bg-white/[0.06] text-slate-200 border border-white/10',
+    errorBubble: 'bg-red-500/10 text-red-300 border border-red-500/30',
   };
 
   return (

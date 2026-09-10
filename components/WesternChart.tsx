@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import type { PlanetaryPosition } from '../services/geminiService';
+import type { PlanetaryPosition } from '../types';
 
 interface WesternChartProps {
   planetaryPositions: PlanetaryPosition[];
@@ -40,6 +40,7 @@ export const WesternChart: React.FC<WesternChartProps> = ({ planetaryPositions }
     
     // Parse "12:36" or "12°"
     const degPart = degreeStr ? parseFloat(degreeStr.split(/[:°]/)[0]) : 0;
+    if (isNaN(degPart)) return signIndex * 30;
     return (signIndex * 30) + degPart;
   };
 

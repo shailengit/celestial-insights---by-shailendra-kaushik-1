@@ -1,18 +1,132 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* ============================================================
+   Celestial Insights — Cosmic Sanctum design system
+   ============================================================ */
 
-/* Custom scrollbar for dark mode */
+:root {
+  --cosmic-1: #070b1f;
+  --cosmic-2: #0b1233;
+  --cosmic-3: #141a3d;
+  --gold: #d4af37;
+  --gold-soft: #e8c96a;
+  --indigo: #818cf8;
+  --violet: #a78bfa;
+  --fuchsia: #e879f9;
+  --amber: #fbbf24;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: var(--cosmic-1);
+  color: #e2e8f0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---- Typography ---- */
+.font-display {
+  font-family: 'Cinzel', serif;
+}
+.font-serif {
+  font-family: 'Cormorant Garamond', serif;
+}
+
+/* ---- Cosmic background ---- */
+.cosmic-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(99, 102, 241, 0.18), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 85% 0%, rgba(168, 85, 247, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 50% 110%, rgba(212, 175, 55, 0.10), transparent 60%),
+    linear-gradient(180deg, #070b1f 0%, #0a0f2c 50%, #070b1f 100%);
+}
+
+/* ---- Glassmorphism ---- */
+.glass {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-strong {
+  background: rgba(13, 18, 48, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+/* ---- Gradient text ---- */
+.text-gradient-gold {
+  background: linear-gradient(120deg, #f5e7b0 0%, #d4af37 40%, #b8860b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.text-gradient-cosmic {
+  background: linear-gradient(120deg, #c7d2fe 0%, #a78bfa 40%, #e879f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---- Glow ---- */
+.glow-gold {
+  box-shadow: 0 0 24px rgba(212, 175, 55, 0.25), 0 0 60px rgba(212, 175, 55, 0.10);
+}
+.glow-cosmic {
+  box-shadow: 0 0 24px rgba(129, 140, 248, 0.25), 0 0 60px rgba(168, 85, 247, 0.12);
+}
+
+/* ---- Starfield ---- */
+.starfield {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.star {
+  position: absolute;
+  border-radius: 9999px;
+  background: #fff;
+  animation: twinkle 4s ease-in-out infinite;
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.9; }
+}
+
+/* ---- Fade in ---- */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in {
+  animation: fadeInUp 0.6s ease-out forwards;
+}
+
+/* ---- Custom scrollbar (cosmic) ---- */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a; 
+  background: #0a0f2c;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155; 
-  border-radius: 4px;
+  background: linear-gradient(180deg, #4c1d95, #1e1b4b);
+  border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569; 
+  background: linear-gradient(180deg, #6d28d9, #312e81);
+}
+
+/* ---- Print (keep clean) ---- */
+@media print {
+  body, #root {
+    background: #fff !important;
+    color: #000 !important;
+  }
 }

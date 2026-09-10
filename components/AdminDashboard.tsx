@@ -1,26 +1,46 @@
 import React, { useEffect, useState } from 'react';
-import { getAllProfiles } from '../services/firebaseService';
+import { storageService } from '../services/storageService';
+import { migrateIndexedDBProfiles } from '../services/migrationService';
 import { SavedProfile } from '../types';
 
 export const AdminDashboard: React.FC = () => {
     const [profiles, setProfiles] = useState<SavedProfile[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [migrating, setMigrating] = useState(false);
+    const [migrateMsg, setMigrateMsg] = useState<string | null>(null);
+
+    const fetchStats = async () => {
+        try {
+            const data = await storageService.getUserProfiles();
+            setProfiles(data);
+        } catch (err) {
+            console.error("Failed to fetch profiles for admin:", err);
+            setError("Failed to load dashboard data. Ensure you have proper permissions.");
+        } finally {
+            setIsLoading(false);
+        }
+    };
 
     useEffect(() => {
-        const fetchStats = async () => {
-            try {
-                const data = await getAllProfiles();
-                setProfiles(data);
-            } catch (err) {
-                console.error("Failed to fetch profiles for admin:", err);
-                setError("Failed to load dashboard data. Ensure you have proper permissions.");
-            } finally {
-                setIsLoading(false);
-            }
-        };
         fetchStats();
     }, []);
+
+    const handleMigrate = async () => {
+        setMigrating(true);
+        setMigrateMsg(null);
+        try {
+            const count = await migrateIndexedDBProfiles();
+            setMigrateMsg(count > 0
+                ? `Imported ${count} profile(s) from browser storage.`
+                : 'No browser-stored profiles found to import.');
+            await fetchStats();
+        } catch (err) {
+            setMigrateMsg('Migration failed. Is the backend server running?');
+        } finally {
+            setMigrating(false);
+        }
+    };
 
     if (isLoading) return <div className="text-center p-8 text-slate-400">Loading Dashboard...</div>;
     if (error) return <div className="text-center p-8 text-red-500">{error}</div>;
@@ -40,10 +60,21 @@ export const AdminDashboard: React.FC = () => {
     // We'll just list the last 5 fetched.
 
     return (
-        <div className="bg-slate-900 border border-slate-700 rounded-lg p-6 shadow-2xl space-y-8 animate-fade-in text-slate-200">
-            <h2 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">
+        <div className="glass-strong border border-indigo-500/20 rounded-2xl p-6 shadow-2xl space-y-8 animate-fade-in text-slate-200">
+            <h2 className="font-display text-3xl font-semibold text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-200 to-orange-200">
                 Admin Dashboard
             </h2>
+
+            <div className="flex flex-wrap items-center gap-3">
+                <button
+                    onClick={handleMigrate}
+                    disabled={migrating}
+                    className="text-xs px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
+                >
+                    {migrating ? 'Importing...' : 'Import browser profiles'}
+                </button>
+                {migrateMsg && <span className="text-xs text-slate-400">{migrateMsg}</span>}
+            </div>
 
             {/* Key Metrics Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

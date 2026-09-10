@@ -1,0 +1,28 @@
+Please ensure to create a PDF that exactly replicates this layout:
+Content Requirements:
+
+Styling Requirements:
+
+Page size: [e.g., Letter, A4]
+Margins: [e.g., 1 inch all sides]
+Fonts: [Stick to the same Fonts in the app]
+Colors: [Stick to color theme of the original rendition on the app]
+
+Layout Requirements:
+First for Western style 
+[The first page should say Natal Chart for the [Person] and end with Startegic Life Maneuver section
+The Second page should contain the Planetary Positions and Birth Chart diagram
+The Third page should contain Current Transits. If possible keep all this on the same page
+The Fourth page should contain the sections General Outlook and Character Analysis
+The Fifth page should contain Yearly Forecast
+The sixth page should contain Outlook for 2026
+The seventh page should contain decade at a glance section.
+As far as possible stick to this layout even if you have to change the font size ]
+[Specify spacing between sections]
+[Note any headers/footers needed on each page]
+
+Technical Requirements:
+Ensure high-resolution output (minimum 300 DPI for images)
+Generate vector graphics where possible instead of rasterized images
+Include proper page breaks
+Make the code modular and well-commented"

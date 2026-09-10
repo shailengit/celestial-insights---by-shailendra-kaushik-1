@@ -1,5 +1,5 @@
 import React from 'react';
-import type { PlanetaryPosition } from '../services/geminiService';
+import type { PlanetaryPosition } from '../types';
 
 interface PlanetaryTableProps {
     planetaryPositions: PlanetaryPosition[];
@@ -17,13 +17,13 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({ planetaryPositio
     const isVedic = sortedPositions[0]?.nakshatra !== undefined;
 
     const theme = {
-        bg: isVedic ? 'bg-amber-50' : 'bg-slate-900/50',
-        border: isVedic ? 'border-amber-200' : 'border-slate-700',
-        headerBg: isVedic ? 'bg-amber-100' : 'bg-slate-800/60',
-        headerText: isVedic ? 'text-red-900' : 'text-teal-300',
-        rowHover: isVedic ? 'hover:bg-amber-100' : 'hover:bg-slate-800/50',
-        text: isVedic ? 'text-slate-700' : 'text-slate-300',
-        strongText: isVedic ? 'text-slate-900' : 'text-white',
+        bg: 'bg-white/[0.03]',
+        border: isVedic ? 'border-amber-500/20' : 'border-indigo-500/20',
+        headerBg: isVedic ? 'bg-amber-500/10' : 'bg-indigo-500/10',
+        headerText: isVedic ? 'text-amber-300' : 'text-teal-300',
+        rowHover: isVedic ? 'hover:bg-amber-500/5' : 'hover:bg-white/[0.03]',
+        text: 'text-slate-300',
+        strongText: 'text-white',
     };
 
     return (
@@ -49,7 +49,7 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({ planetaryPositio
                             <td className="px-2 sm:px-4 py-3">{p.sign}</td>
                             <td className="px-2 sm:px-4 py-3">{p.nakshatra}</td>
                             <td className="px-2 sm:px-4 py-3 text-center font-mono">{p.pada}</td>
-                            <td className="px-2 sm:px-4 py-3 font-mono">{p.lordSubLord.replace(/\s*\/\s*/, '/')}</td>
+                            <td className="px-2 sm:px-4 py-3 font-mono">{p.lordSubLord ? p.lordSubLord.replace(/\s*\/\s*/, '/') : '—'}</td>
                         </tr>
                     ))}
                 </tbody>

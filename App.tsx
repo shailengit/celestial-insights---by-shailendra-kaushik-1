@@ -1,23 +1,37 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { generateHoroscope, HoroscopeData, LocationInput, generateCompatibility, CompatibilityData } from '@/services/geminiService';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { generateHoroscope, generateCompatibility } from '@/services/ollamaService';
+import { HoroscopeData, CompatibilityData, LocationInput } from '@/types';
 import { HoroscopeDisplay } from '@/components/HoroscopeDisplay';
 import { CompatibilityDisplay } from '@/components/CompatibilityDisplay';
 import { Chatbot } from '@/components/Chatbot';
 import { AdminDashboard } from '@/components/AdminDashboard';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
+import { LandingPage } from '@/components/LandingPage';
+import { UpgradeModal } from '@/components/UpgradeModal';
+import { InterviewStep } from '@/components/InterviewStep';
+import { TIMEZONES } from '@/components/timezones';
+import { getSubscriptionStatus, startCheckout, verifyAdminPasscode, SubscriptionStatus } from '@/services/subscriptionService';
 
 // Import Icons
 import { AstrologyIcon } from '@/components/icons/AstrologyIcon';
 import { SparklesIcon } from '@/components/icons/SparklesIcon';
-import { Moon, Sun, Info, Download as DownloadIcon, Upload as UploadIcon, Trash2, Settings, X, RefreshCcw } from 'lucide-react';
+import { Info, Download as DownloadIcon } from 'lucide-react';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 
 // Import Types
-import { SavedProfile, AstrologySystem } from '@/types';
+import { SavedProfile, AstrologySystem, InterviewAnswer } from '@/types';
 
-// Import Firebase Services
-import { ensureUser, getUserProfiles, saveUserProfile, clearUserProfiles } from '@/services/firebaseService';
+import { storageService } from '@/services/storageService';
+import { migrateIndexedDBProfiles } from '@/services/migrationService';
+
+// Constants for options
+const relationshipOptions = [
+  'Partner', 'Husband', 'Wife', 'Father', 'Mother',
+  'Brother', 'Sister', 'Son', 'Daughter', 'Friend', 'Business Partner'
+];
+
+const relStatusOptions = ['Single', 'Married', 'Committed', 'Separated', 'Divorced', 'Widowed'];
+const empStatusOptions = ['Student', 'Employed', 'Business/Self-Employed', 'Freelancer', 'Unemployed', 'Retired'];
+const lifeFocusOptions = ['ALL', 'Career & Success', 'Health & Wellness', 'Relationships', 'Finances', 'Spiritual Growth', 'Travel/Relocation'];
 
 const App: React.FC = () => {
   const [name, setName] = useState('');
@@ -27,16 +41,31 @@ const App: React.FC = () => {
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [inputType, setInputType] = useState<'location' | 'latlon'>('location');
+  const [timezone, setTimezone] = useState<string>(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [astrologySystem, setAstrologySystem] = useState<AstrologySystem>('Western');
   const [horoscope, setHoroscope] = useState<HoroscopeData | null>(null);
   const [compatibilityResult, setCompatibilityResult] = useState<CompatibilityData | null>(null);
   const [mode, setMode] = useState<'single' | 'compatibility'>('single');
-  const [relationshipType, setRelationshipType] = useState<string>('Romantic');
+
+  // Life Context State (Person 1)
+  const [relStatus, setRelStatus] = useState(relStatusOptions[0]);
+  const [empStatus, setEmpStatus] = useState(empStatusOptions[0]);
+  const [lifeFocus, setLifeFocus] = useState<string[]>([lifeFocusOptions[0]]);
+  const [customGoal, setCustomGoal] = useState('');
+
+  // Life Context State (Person 2)
+  const [relStatus2, setRelStatus2] = useState(relStatusOptions[0]);
+  const [empStatus2, setEmpStatus2] = useState(empStatusOptions[0]);
+  const [lifeFocus2, setLifeFocus2] = useState<string[]>([lifeFocusOptions[0]]);
+  const [customGoal2, setCustomGoal2] = useState('');
+
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
   const reportRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Relationship Context State
+  const [relationshipA, setRelationshipA] = useState('Partner');
+  const [relationshipB, setRelationshipB] = useState('Partner');
 
   // Person 2 State (for compatibility)
   const [name2, setName2] = useState('');
@@ -46,65 +75,110 @@ const App: React.FC = () => {
   const [latitude2, setLatitude2] = useState('');
   const [longitude2, setLongitude2] = useState('');
   const [inputType2, setInputType2] = useState<'location' | 'latlon'>('location');
+  const [timezone2, setTimezone2] = useState<string>(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [matchedProfile2, setMatchedProfile2] = useState<SavedProfile | null>(null);
 
   // Persistence State
   const [savedProfiles, setSavedProfiles] = useState<SavedProfile[]>([]);
-  const [currentUser, setCurrentUser] = useState<any>(null); // Firebase User
-  const [profileLoading, setProfileLoading] = useState(true);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   // UI State for Matched Profile
   const [matchedProfile, setMatchedProfile] = useState<SavedProfile | null>(null);
 
   // Admin State
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showLanding, setShowLanding] = useState(true);
+  const [sub, setSub] = useState<SubscriptionStatus>({ plan: 'free', status: 'inactive' });
+  const [upgradeFeature, setUpgradeFeature] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => localStorage.getItem('celestial_admin') === 'true');
+  const [adminError, setAdminError] = useState<string | null>(null);
 
-  // Initialize Firebase Auth on Mount
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        setIsAuthLoading(true);
-        const user = await ensureUser();
-        setCurrentUser(user);
-        console.log("Authenticated as:", user.uid);
-        // Load profiles once authenticated
-        await loadProfiles(user.uid);
-      } catch (err: any) {
-        console.error("Auth Error:", err);
-        // Fallback to local storage or show error?
-        // For now, show error if it's a critical config issue
-        if (err.message && err.message.includes("api-key")) {
-          setError("Firebase Configuration Missing: " + err.message);
-        } else if (err.code === 'auth/configuration-not-found') {
-          setError("Firebase Authentication not enabled in console.");
-        }
-      } finally {
-        setIsAuthLoading(false);
-      }
-    };
-    initAuth();
-  }, []);
+  // Grounded-reading interview state
+  const [interview1, setInterview1] = useState<InterviewAnswer[] | null>(null);
+  const [interview2, setInterview2] = useState<InterviewAnswer[] | null>(null);
+  const [interviewStep, setInterviewStep] = useState<'none' | 'p1' | 'p2'>('none');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [showNameSuggestions, setShowNameSuggestions] = useState(false);
 
-  const loadProfiles = async (uid: string) => {
+  const setAdminMode = (val: boolean) => {
+    setIsAdmin(val);
+    if (val) localStorage.setItem('celestial_admin', 'true');
+    else localStorage.removeItem('celestial_admin');
+  };
+
+  const handleAdminVerify = async (passcode: string) => {
     try {
-      setProfileLoading(true);
-      console.log("Fetching profiles from Firebase for UID:", uid);
-
-      const profiles = await getUserProfiles(uid);
-      console.log(`Firebase returned ${profiles.length} profiles:`, profiles);
-
-      setSavedProfiles(profiles);
-
-    } catch (err: any) {
-      console.error("Firebase Load Error:", err);
-      if (err.code === 'permission-denied') {
-        setError("Database permission denied. Creating your own database might fix this.");
-      }
-    } finally {
-      setProfileLoading(false);
+      await verifyAdminPasscode(passcode);
+      setAdminMode(true);
+      setAdminError(null);
+      return true;
+    } catch (e) {
+      setAdminError(e instanceof Error ? e.message : 'Verification failed');
+      return false;
     }
   };
+
+
+  // Initialize storage on mount: migrate any legacy IndexedDB profiles into
+  // the SQLite backend, then load the profile list.
+  useEffect(() => {
+    const initStorage = async () => {
+      try {
+        const migrated = await migrateIndexedDBProfiles();
+        if (migrated > 0) {
+          console.log(`Migrated ${migrated} profile(s) from browser storage.`);
+        }
+        await loadProfiles();
+      } catch (err: any) {
+        console.error("Storage Initialization Error:", err);
+        setError("Failed to initialize local database.");
+      }
+    };
+    initStorage();
+  }, []);
+
+  const loadProfiles = async () => {
+    try {
+      console.log("Fetching profiles from local database...");
+      const profiles = await storageService.getUserProfiles();
+      console.log(`Loaded ${profiles.length} profiles from local storage.`);
+      setSavedProfiles(profiles);
+    } catch (err: any) {
+      console.error("Load Error:", err);
+      setError("Failed to load saved profiles.");
+    }
+  };
+
+  // Fetch subscription status on mount, and refresh after a Stripe redirect.
+  useEffect(() => {
+    getSubscriptionStatus().then(setSub);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('checkout') === 'success') {
+      getSubscriptionStatus().then(setSub);
+      // Clean the query string
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const isPro = isAdmin || sub.plan === 'pro' || sub.plan === 'premium';
+  const isPremium = isAdmin || sub.plan === 'premium';
+
+  const requirePro = (feature: string): boolean => {
+    if (!isPro) {
+      setUpgradeFeature(feature);
+      return false;
+    }
+    return true;
+  };
+
+  const handleUpgrade = async (plan: 'pro' | 'premium') => {
+    try {
+      const url = await startCheckout(plan);
+      window.location.href = url;
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Checkout failed');
+    }
+  };
+
 
   // Re-evaluate matchedProfile when system, name, or saved profiles change
   useEffect(() => {
@@ -115,16 +189,62 @@ const App: React.FC = () => {
 
     // Find profile matching name + currently selected system
     const systemMatch = savedProfiles.find(p =>
-      p.name.toLowerCase() === name.toLowerCase() &&
+      p.name.trim().toLowerCase() === name.trim().toLowerCase() &&
       p.data?.astrologySystem === astrologySystem
     );
 
-    console.log("useEffect: Re-evaluating match for", name, astrologySystem, "found:", systemMatch?.name, systemMatch?.data?.astrologySystem);
+    console.log("useEffect: Re-evaluating match for P1:", name, astrologySystem, "found:", systemMatch?.name);
     setMatchedProfile(systemMatch || null);
   }, [astrologySystem, name, savedProfiles]);
 
+  // Re-evaluate matchedProfile2
+  useEffect(() => {
+    if (!name2) {
+      setMatchedProfile2(null);
+      return;
+    }
+
+    const systemMatch = savedProfiles.find(p =>
+      p.name.trim().toLowerCase() === name2.trim().toLowerCase() &&
+      p.data?.astrologySystem === astrologySystem
+    );
+
+    console.log("useEffect: Re-evaluating match for P2:", name2, astrologySystem, "found:", systemMatch?.name);
+    setMatchedProfile2(systemMatch || null);
+  }, [astrologySystem, name2, savedProfiles]);
+
+  // Clear or update displayed analysis when astrology system changes
+  useEffect(() => {
+    // Check if current horoscope matches the selected system
+    if (horoscope && horoscope.astrologySystem !== astrologySystem) {
+      console.log(`System changed to ${astrologySystem}. Current horoscope is ${horoscope.astrologySystem}. Clearing display.`);
+
+      // Try to find a matching analysis from saved profiles
+      if (name && matchedProfile?.data?.astrologySystem === astrologySystem) {
+        console.log("Loading matching analysis from saved profile.");
+        setHoroscope(matchedProfile.data);
+      } else {
+        // No matching analysis found, clear the display
+        setHoroscope(null);
+      }
+    }
+
+    // Same for compatibility results
+    // CompatibilityData doesn't have astrologySystem, but we can check vedicSpecifics/westernSpecifics
+    if (compatibilityResult) {
+      const isVedicResult = !!compatibilityResult.vedicSpecifics;
+      const isWesternResult = !!compatibilityResult.westernSpecifics;
+      const resultSystem = isVedicResult ? 'Vedic' : (isWesternResult ? 'Western' : null);
+
+      if (resultSystem && resultSystem !== astrologySystem) {
+        console.log(`System changed to ${astrologySystem}. Compatibility result is ${resultSystem}. Clearing display.`);
+        setCompatibilityResult(null);
+      }
+    }
+  }, [astrologySystem]);
+
   const loadProfileInputs = (profile: SavedProfile, target: 'p1' | 'p2') => {
-    console.log(`Auto-filling ${target} from profile:`, profile);
+    console.log(`Auto-filling ${target} from profile:`, profile.name, "System:", profile.data?.astrologySystem);
 
     // Target state setters
     const setD = target === 'p1' ? setDate : setDate2;
@@ -135,23 +255,28 @@ const App: React.FC = () => {
     const setIT = target === 'p1' ? setInputType : setInputType2;
 
     // Robust Date Parsing
-    let rawDate = profile.dob || (profile as any).date || '';
+    // CRITICAL: only use 'dob'. Never fallback to 'date' (creation date) for birth details.
+    let rawDate = profile.dob || '';
     let cleanDate = rawDate;
     if (cleanDate && cleanDate.includes('T')) {
       cleanDate = cleanDate.split('T')[0];
     }
+
+    // Validate date format YYYY-MM-DD
     if (cleanDate && cleanDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
       setD(cleanDate);
     } else {
+      console.warn(`Profile ${profile.name} has invalid dob: ${rawDate}`);
       setD('');
     }
 
     setT(profile.time || '');
 
     // Always prefer Lat/Lon when loading profiles
-    const matchedAny = profile as any;
-    const lat = profile.lat?.toString() || matchedAny.latitude?.toString() || profile.data?.latitude?.toString() || '';
-    const lon = profile.lon?.toString() || matchedAny.longitude?.toString() || profile.data?.longitude?.toString() || '';
+    // We check multiple potential naming schemes for backward compatibility
+    const anyProf = profile as any;
+    const lat = profile.lat?.toString() || anyProf.latitude?.toString() || profile.data?.latitude?.toString() || '';
+    const lon = profile.lon?.toString() || anyProf.longitude?.toString() || profile.data?.longitude?.toString() || '';
 
     if (lat && lon) {
       setIT('latlon');
@@ -167,21 +292,40 @@ const App: React.FC = () => {
     const newName = e.target.value;
     setName(newName);
 
+    // If clearing name, clear match
+    if (!newName.trim()) {
+      setMatchedProfile(null);
+      return;
+    }
+
     // 1. Exact Match (Highest Priority)
-    const exactMatch = savedProfiles.find(
-      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
+    // First try matching with the currently selected astrology system
+    let match = savedProfiles.find(
+      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase() &&
+        p.data?.astrologySystem === astrologySystem
     );
 
-    if (exactMatch) {
-      loadProfileInputs(exactMatch, 'p1');
-      return; // Exact match found, stop here.
+    // If no system-specific match, try any match with that name
+    if (!match) {
+      match = savedProfiles.find(
+        (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
+      );
+    }
+
+    if (match) {
+      loadProfileInputs(match, 'p1');
+      setMatchedProfile(match); // Manually sync for immediate UI feedback
+      return;
     }
 
     // 2. Aggressive Partial Match
     // If user types 3+ chars, load the FIRST profile that starts with this input.
-    // This allows "John" to load "John Doe's" details instantly while typing.
+    // Prioritize the currently selected system, then fall back to any match.
     if (newName.trim().length >= 3) {
       const bestMatch = savedProfiles.find(p =>
+        p.name.toLowerCase().startsWith(newName.toLowerCase().trim()) &&
+        p.data?.astrologySystem === astrologySystem
+      ) || savedProfiles.find(p =>
         p.name.toLowerCase().startsWith(newName.toLowerCase().trim())
       );
 
@@ -195,19 +339,35 @@ const App: React.FC = () => {
     const newName = e.target.value;
     setName2(newName);
 
+    if (!newName.trim()) {
+      setMatchedProfile2(null);
+      return;
+    }
+
     // 1. Exact Match
-    const exactMatch = savedProfiles.find(
-      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
+    let match = savedProfiles.find(
+      (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase() &&
+        p.data?.astrologySystem === astrologySystem
     );
 
-    if (exactMatch) {
-      loadProfileInputs(exactMatch, 'p2');
+    if (!match) {
+      match = savedProfiles.find(
+        (p) => p.name.trim().toLowerCase() === newName.trim().toLowerCase()
+      );
+    }
+
+    if (match) {
+      loadProfileInputs(match, 'p2');
+      setMatchedProfile2(match);
       return;
     }
 
     // 2. Aggressive Partial Match
     if (newName.trim().length >= 3) {
       const bestMatch = savedProfiles.find(p =>
+        p.name.toLowerCase().startsWith(newName.toLowerCase().trim()) &&
+        p.data?.astrologySystem === astrologySystem
+      ) || savedProfiles.find(p =>
         p.name.toLowerCase().startsWith(newName.toLowerCase().trim())
       );
 
@@ -237,17 +397,43 @@ const App: React.FC = () => {
 
       const loc1 = getLocInput(inputType, location, latitude, longitude);
 
+      const lifeContext1 = {
+        relationshipStatus: relStatus,
+        employmentStatus: empStatus,
+        lifeFocus: lifeFocus,
+        customGoal: customGoal.trim() || undefined
+      };
+
       if (mode === 'single') {
-        const data = await generateHoroscope(name, date, time, loc1, astrologySystem);
+        const data = await generateHoroscope(name, date, time, loc1, astrologySystem, lifeContext1, interview1 || undefined, timezone);
         setHoroscope(data);
-        if (currentUser) await saveProfile(data);
+        await saveProfile(data, lifeContext1, interview1 || undefined, timezone);
       } else {
         const loc2 = getLocInput(inputType2, location2, latitude2, longitude2);
+
+        const lifeContext2 = {
+          relationshipStatus: relStatus2,
+          employmentStatus: empStatus2,
+          lifeFocus: lifeFocus2,
+          customGoal: customGoal2.trim() || undefined
+        };
+
+        // Only pass existing data if it matches the currently selected system
+        const h1 = (matchedProfile?.data?.astrologySystem === astrologySystem) ? matchedProfile.data : undefined;
+        const h2 = (matchedProfile2?.data?.astrologySystem === astrologySystem) ? matchedProfile2.data : undefined;
+
         const data = await generateCompatibility(
-          { name, date, time, location: loc1 },
-          { name: name2, date: date2, time: time2, location: loc2 },
+          { name, date, time, location: loc1, timezone },
+          { name: name2, date: date2, time: time2, location: loc2, timezone: timezone2 },
           astrologySystem,
-          relationshipType
+          relationshipA,
+          relationshipB,
+          h1,
+          h2,
+          lifeContext1,
+          lifeContext2,
+          interview1 || undefined,
+          interview2 || undefined
         );
         setCompatibilityResult(data);
       }
@@ -258,392 +444,581 @@ const App: React.FC = () => {
     }
   };
 
-  const saveProfile = async (data: HoroscopeData) => {
-    if (!currentUser) return;
+  const saveProfile = async (data?: HoroscopeData, lifeContext?: any, interview?: InterviewAnswer[], tz?: string) => {
     try {
+      // Allow saving a profile WITHOUT a full reading (data may be minimal).
+      const chartData: HoroscopeData = data || ({ name, astrologySystem, location } as HoroscopeData);
       const profile: SavedProfile = {
-        name: data.name,
+        name: data?.name || name,
         date: new Date().toISOString(), // creation date
-        data: data,
+        data: chartData,
         // Save Inputs
         dob: date, // Using state variable 'date' which holds DOB
         time: time,
-        location: inputType === 'location' ? location : `${latitude}, ${longitude}`,
-        // Fix: Use geocoded coords from response if we used name input
-        lat: inputType === 'latlon' ? parseFloat(latitude) : data.latitude,
-        lon: inputType === 'latlon' ? parseFloat(longitude) : data.longitude,
-        locationType: inputType
+        location: inputType === 'latlon' ? (chartData.location || `${latitude}, ${longitude}`) : location,
+        lat: inputType === 'latlon' ? (parseFloat(latitude) || chartData.latitude) : chartData.latitude,
+        lon: inputType === 'latlon' ? (parseFloat(longitude) || chartData.longitude) : chartData.longitude,
+        locationType: inputType,
+        timezone: tz,
+        lifeContext: lifeContext,
+        interview: interview
       };
 
-      await saveUserProfile(currentUser.uid, profile);
+      await storageService.saveUserProfile(profile);
 
       // Refresh list
-      await loadProfiles(currentUser.uid);
+      await loadProfiles();
 
     } catch (err: any) {
       console.error("Save Error:", err);
-      if (err.message && err.message.includes("timed out")) {
-        alert("Save warning: Firestore write timed out. Check if your database exists in Firebase Console.");
-      } else if (err.code === 'permission-denied') {
-        alert("Error: Database permission denied. Check Firestore Rules.");
-      }
+      throw err;
     }
   };
 
-  const handleLoadInputs = (profile: SavedProfile) => {
-    if (!profile) return; // Basic safety
+  // Save the current birth details + life context WITHOUT generating a reading.
+  const handleSaveProfile = async () => {
+    if (!name.trim() || !date || !time || !location.trim()) {
+      setError("Please fill in name, date, time, and location to save a profile.");
+      return;
+    }
+    const lifeContext1 = {
+      relationshipStatus: relStatus,
+      employmentStatus: empStatus,
+      lifeFocus: lifeFocus,
+      customGoal: customGoal.trim() || undefined
+    };
+    setSaveStatus('saving');
+    setError(null);
+    try {
+      await saveProfile(undefined, lifeContext1, interview1 || undefined);
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus('idle'), 2500);
+    } catch (err) {
+      setSaveStatus('error');
+      setError(err instanceof Error ? err.message : 'Failed to save profile');
+    }
+  };
 
-    // Safety check for data structure
+  const handleLoadInputs = (profile: SavedProfile, target: 'p1' | 'p2' = 'p1') => {
+    if (!profile) return;
+
+    // Determine which setters to use based on target
+    const isP1 = target === 'p1';
+    const setNameFn = isP1 ? setName : setName2;
+    const setDateFn = isP1 ? setDate : setDate2;
+    const setTimeFn = isP1 ? setTime : setTime2;
+    const setLocFn = isP1 ? setLocation : setLocation2;
+    const setITFn = isP1 ? setInputType : setInputType2;
+    const setLatFn = isP1 ? setLatitude : setLatitude2;
+    const setLonFn = isP1 ? setLongitude : setLongitude2;
+    const setTzFn = isP1 ? setTimezone : setTimezone2;
+
     const safeData = profile.data || {} as HoroscopeData;
 
-    console.log("Loading Inputs for:", profile.name, profile);
+    setNameFn(profile.name || safeData.name || '');
 
-    setName(profile.name || safeData.name || '');
-
-    // Robust Date Parsing: Ensure YYYY-MM-DD format
     let cleanDate = profile.dob || '';
     if (cleanDate && cleanDate.includes('T')) {
       cleanDate = cleanDate.split('T')[0];
     }
-    console.log("Setting DOB to:", cleanDate);
-    setDate(cleanDate);
-
-    setTime(profile.time || '');
-    setInputType(profile.locationType || 'location');
+    setDateFn(cleanDate);
+    setTimeFn(profile.time || '');
+    setITFn(profile.locationType || 'location');
 
     if (profile.locationType === 'latlon') {
-      setLatitude(profile.lat?.toString() || '');
-      setLongitude(profile.lon?.toString() || '');
+      setLatFn(profile.lat?.toString() || '');
+      setLonFn(profile.lon?.toString() || '');
     } else {
-      setLocation(profile.location || '');
+      setLocFn(profile.location || '');
     }
 
-    // DO NOT change astrologySystem - user should stay on their selected system
-    setShowAdmin(false);
-    // DO NOT set horoscope data, just fill form
-  };
+    if (profile.timezone) setTzFn(profile.timezone);
 
-  const applyProfile = (profile: SavedProfile) => {
-    setHoroscope(profile.data);
-    // Also fill form using handleLoadInputs logic so user sees what generated this
-    handleLoadInputs(profile);
-    setShowAdmin(false);
-  };
+    if (profile.lifeContext) {
+      // lifeFocus may be a string (older profiles) or an array (newer profiles).
+      const rawFocus = profile.lifeContext.lifeFocus;
+      const focusArr = Array.isArray(rawFocus)
+        ? rawFocus
+        : (rawFocus ? [rawFocus] : [lifeFocusOptions[0]]);
 
-  const clearHistory = async () => {
-    if (!currentUser) return;
-    if (confirm("Are you sure you want to delete all saved charts?")) {
-      try {
-        await clearUserProfiles(currentUser.uid);
-        await loadProfiles(currentUser.uid);
-        setHoroscope(null);
-        setMatchedProfile(null);
-        setName('');
-      } catch (err) {
-        console.error("Clear Error:", err);
-      }
-    }
-  };
-
-  const handleDownloadPdf = async () => {
-    if (!reportRef.current || (!horoscope && !compatibilityResult)) return;
-    setIsDownloading(true);
-
-    try {
-      const element = reportRef.current;
-      const isVedicCurrent = astrologySystem === 'Vedic';
-
-      // Temporarily modify styles for PDF generation
-      element.classList.add('pdf-export-mode');
-      if (isVedicCurrent) {
-        element.classList.add('theme-vedic');
+      if (isP1) {
+        setRelStatus(profile.lifeContext.relationshipStatus || relStatusOptions[0]);
+        setEmpStatus(profile.lifeContext.employmentStatus || empStatusOptions[0]);
+        setLifeFocus(focusArr);
+        setCustomGoal(profile.lifeContext.customGoal || '');
       } else {
-        element.classList.add('theme-western');
+        setRelStatus2(profile.lifeContext.relationshipStatus || relStatusOptions[0]);
+        setEmpStatus2(profile.lifeContext.employmentStatus || empStatusOptions[0]);
+        setLifeFocus2(focusArr);
+        setCustomGoal2(profile.lifeContext.customGoal || '');
       }
+    }
 
-      const canvas = await html2canvas(element, {
-        scale: 1.5,
-        useCORS: true,
-        backgroundColor: isVedicCurrent ? '#ffffff' : '#0f172a',
-        logging: false,
-      });
-
-      // Cleanup styles
-      element.classList.remove('pdf-export-mode', 'theme-vedic', 'theme-western');
-
-      const imgData = canvas.toDataURL('image/jpeg', 0.8);
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-
-      const imgWidth = canvas.width;
-      const imgHeight = canvas.height;
-      const ratio = pdfWidth / imgWidth;
-      const imgHeightScaled = imgHeight * ratio;
-
-      let heightLeft = imgHeightScaled;
-      let position = 0;
-      let pageHeight = pdfHeight;
-
-      pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, imgHeightScaled);
-      heightLeft -= pageHeight;
-
-      while (heightLeft >= 0) {
-        position = heightLeft - imgHeightScaled;
-        pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', 0, position, pdfWidth, imgHeightScaled);
-        heightLeft -= pageHeight;
-      }
-
-      const fileName = mode === 'single' && horoscope
-        ? `${horoscope.name}_chart.pdf`
-        : `compatibility_${name}_${name2}_match.pdf`;
-
-      pdf.save(fileName);
-
-    } catch (error) {
-      console.error('PDF Generation Error:', error);
-      alert('Failed to generate PDF. Please try again.');
-    } finally {
-      setIsDownloading(false);
+    if (isP1) {
+      setMatchedProfile(profile);
+    } else {
+      setMatchedProfile2(profile);
     }
   };
 
-  // Handlers for Import/Export (JSON) - Keeping previous functionality
-  const handleExportProfiles = () => {
-    const dataStr = JSON.stringify(savedProfiles, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `celestial_insights_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleRecoverData = async () => {
-    if (!currentUser) return;
-    const oldUid = 'j9zLLhrFSJdRRGvmCT66jfhAwxM2'; // User's previous ID
-    if (confirm(`Attempt to recover data from previous session (${oldUid})?`)) {
-      try {
-        setIsLoading(true);
-        const oldProfiles = await getUserProfiles(oldUid);
-        console.log(`Found ${oldProfiles.length} profiles from old session.`);
-
-        if (oldProfiles.length === 0) {
-          alert("No data found in the previous session.");
-          return;
-        }
-
-        let count = 0;
-        const recoveredNames: string[] = [];
-        for (const p of oldProfiles) {
-          // Check if we already have this profile to avoid duplicates
-          const exists = savedProfiles.find(existing => existing.name === p.name && existing.data?.astrologySystem === p.data?.astrologySystem);
-          if (!exists) {
-            await saveUserProfile(currentUser.uid, p);
-            recoveredNames.push(p.name);
-            count++;
-          }
-        }
-
-        await loadProfiles(currentUser.uid);
-        if (count > 0) {
-          alert(`Successfully recovered ${count} profiles from your previous session!\n\nRecovered:\n- ${recoveredNames.join('\n- ')}`);
-        } else {
-          alert("No new profiles to recover. All profiles from the old session already exist in your current list.");
-        }
-      } catch (e: any) {
-        console.error("Recovery failed:", e);
-        alert("Recovery failed: " + e.message);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  const handleImportClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const text = e.target?.result as string;
-        const importedProfiles: SavedProfile[] = JSON.parse(text);
-        if (Array.isArray(importedProfiles) && currentUser) {
-          // Merge import? Or overwrite? Let's just add them.
-          for (const p of importedProfiles) {
-            await saveUserProfile(currentUser.uid, p);
-          }
-          await loadProfiles(currentUser.uid);
-          alert(`Imported ${importedProfiles.length} profiles successfully!`);
-        } else {
-          alert("Invalid backup file format.");
-        }
-      } catch (err) {
-        console.error("Import Error:", err);
-        alert("Failed to parse backup file.");
-      }
-    };
-    reader.readAsText(file);
-    event.target.value = ''; // Reset
+  // --- PRINT FUNCTIONALITY (Browser Native) ---
+  const handlePrint = () => {
+    if (!requirePro('PDF Export')) return;
+    window.print();
   };
 
 
   const isVedic = astrologySystem === 'Vedic';
 
-  // Theme Config
+  // Theme Config — unified "Cosmic Sanctum" design
   const theme = {
-    bg: isVedic ? 'bg-[#fffbeb]' : 'bg-slate-900', // amber-50ish vs slate-900
-    text: isVedic ? 'text-slate-900' : 'text-slate-100',
-    textMuted: isVedic ? 'text-slate-600' : 'text-slate-400',
-    panelBg: isVedic ? 'bg-white/80 backdrop-blur-md' : 'bg-slate-800/50 backdrop-blur-md',
-    panelBorder: isVedic ? 'border-amber-200' : 'border-slate-700',
-    inputBg: isVedic ? 'bg-white' : 'bg-slate-700/50',
-    inputBorder: isVedic ? 'border-amber-300' : 'border-slate-600',
+    bg: 'cosmic-bg',
+    text: 'text-slate-100',
+    textMuted: 'text-slate-400',
+    panelBg: 'glass-strong',
+    panelBorder: isVedic ? 'border-amber-500/20' : 'border-indigo-500/20',
+    inputBg: 'bg-white/[0.05]',
+    inputBorder: isVedic ? 'border-amber-500/30' : 'border-indigo-500/30',
     focusRing: isVedic ? 'focus:ring-amber-500' : 'focus:ring-indigo-500',
-    headerGradient: isVedic ? 'from-amber-700 via-orange-600 to-red-800' : 'from-indigo-300 via-purple-300 to-pink-300',
-    iconColor: isVedic ? 'text-amber-700' : 'text-indigo-400',
+    headerGradient: isVedic ? 'from-amber-200 via-yellow-200 to-orange-200' : 'from-indigo-200 via-violet-200 to-fuchsia-200',
+    iconColor: isVedic ? 'text-amber-400' : 'text-indigo-400',
+    cardBg: 'bg-white/[0.03]',
+    cardBorder: isVedic ? 'border-amber-500/20' : 'border-indigo-500/20',
+    labelColor: 'text-slate-200',
+    accent: isVedic ? 'text-amber-400' : 'text-indigo-300',
+    glow: isVedic ? 'glow-gold' : 'glow-cosmic',
+    btnPrimary: isVedic
+      ? 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500'
+      : 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500',
+    btnActive: isVedic ? 'bg-amber-500 text-white' : 'bg-indigo-500 text-white',
+    btnInactive: isVedic ? 'text-amber-200/70 hover:text-amber-100' : 'text-indigo-200/70 hover:text-indigo-100',
+    chipActive: isVedic ? 'bg-amber-500 text-white border-amber-400' : 'bg-indigo-500 text-white border-indigo-400',
+    chipInactive: isVedic
+      ? 'bg-white/[0.05] text-amber-200/90 border-amber-500/30 hover:bg-white/[0.09]'
+      : 'bg-white/[0.05] text-indigo-200/90 border-indigo-500/30 hover:bg-white/[0.09]',
   };
 
-  // Starry Background Component (Internal)
-  const StarryBackground = () => (
-    <div className="fixed inset-0 z-[-1] overflow-hidden pointer-events-none">
-      {/* Simple CSS stars or similar */}
-      <div className="absolute w-1 h-1 bg-white rounded-full top-10 left-10 animate-pulse"></div>
-      <div className="absolute w-1 h-1 bg-white rounded-full top-1/4 left-1/3 animate-pulse delay-75"></div>
-      <div className="absolute w-1.5 h-1.5 bg-blue-200 rounded-full top-1/2 left-2/3 animate-pulse delay-150"></div>
-      <div className="absolute w-1 h-1 bg-white rounded-full top-3/4 left-1/4 animate-pulse delay-300"></div>
-      <div className="absolute w-1 h-1 bg-purple-200 rounded-full top-1/3 right-10 animate-pulse delay-100"></div>
-      {/* More star elements could be added here or via CSS pattern */}
-      <div style={{ background: 'radial-gradient(circle at center, transparent 0%, #020617 100%)' }} className="absolute inset-0"></div>
-    </div>
-  );
+  // Reusable Profile Input Component
+  const renderProfileInput = (
+    label: string,
+    pName: string,
+    onNameChange: (e: React.ChangeEvent<HTMLInputElement>) => void,
+    pDate: string,
+    onDateChange: (val: string) => void,
+    pTime: string,
+    onTimeChange: (val: string) => void,
+    pLoc: string,
+    onLocChange: (val: string) => void,
+    pLat: string,
+    onLatChange: (val: string) => void,
+    pLon: string,
+    onLonChange: (val: string) => void,
+    pInputType: 'location' | 'latlon',
+    onInputTypeChange: (val: 'location' | 'latlon') => void,
+    pTimezone: string,
+    onTimezoneChange: (val: string) => void,
+    onLoadProfile: (profile: SavedProfile) => void,
+    matched: SavedProfile | null
+  ) => {
+    const listId = `list-${label.replace(/\s+/g, '')}`;
+
+    return (
+      <div className={`p-5 rounded-lg border ${theme.cardBorder} ${theme.cardBg} h-full flex flex-col`}>
+        <div className="flex justify-between items-center mb-4 border-b border-inherit pb-2">
+          <h3 className={`text-lg font-bold ${theme.labelColor}`}>{label}</h3>
+          <div className="relative group">
+            <select
+              onChange={(e) => {
+                const selected = savedProfiles.find(p => p.name === e.target.value);
+                if (selected) onLoadProfile(selected);
+                e.target.value = "";
+              }}
+              className={`text-xs px-2 py-1 rounded border ${theme.inputBorder} ${theme.inputBg} ${theme.text} outline-none cursor-pointer appearance-none pr-6`}
+            >
+              <option value="">Load Profile...</option>
+              {[...new Set(savedProfiles.map(p => p.name))].map((uniqueName, index) => (
+                <option key={index} value={uniqueName}>{uniqueName}</option>
+              ))}
+            </select>
+            <div className="absolute right-2 top-1.5 pointer-events-none">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4 flex-grow">
+          <div className="relative">
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Name</label>
+            <div className="relative">
+              <input
+                type="text"
+                value={pName}
+                onChange={onNameChange}
+                list={listId}
+                placeholder="Enter Name"
+                autoComplete="off"
+                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition shadow-sm`}
+                required
+              />
+              {matched && (
+                <div className="absolute right-2 top-2.5">
+                  <span className="flex h-3 w-3">
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isVedic ? 'bg-amber-500' : 'bg-green-400'}`}></span>
+                    <span className={`relative inline-flex rounded-full h-3 w-3 ${isVedic ? 'bg-amber-600' : 'bg-green-500'}`}></span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <datalist id={listId}>
+              {[...new Set(savedProfiles.map(p => p.name))].map((uniqueName, index) => (
+                <option key={index} value={uniqueName} />
+              ))}
+            </datalist>
+
+            {matched && (
+              <p className={`text-[10px] mt-1 italic ${theme.textMuted} truncate`}>
+                Loaded: <strong>{matched.name}</strong>
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Date</label>
+              <input
+                type="date"
+                value={pDate}
+                onChange={(e) => onDateChange(e.target.value)}
+                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-2 py-2 ${theme.text} ${theme.focusRing} text-sm`}
+                required
+              />
+            </div>
+            <div>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Time</label>
+              <input
+                type="time"
+                value={pTime}
+                onChange={(e) => onTimeChange(e.target.value)}
+                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-2 py-2 ${theme.text} ${theme.focusRing} text-sm`}
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between items-center mb-1">
+              <label className={`block text-xs font-semibold uppercase tracking-wider ${theme.textMuted}`}>Location</label>
+              <div className="flex gap-1">
+                <button type="button" onClick={() => onInputTypeChange('location')} className={`text-[10px] px-2 py-0.5 rounded ${pInputType === 'location' ? 'bg-black/20 font-bold' : 'opacity-50'}`}>Text</button>
+                <button type="button" onClick={() => onInputTypeChange('latlon')} className={`text-[10px] px-2 py-0.5 rounded ${pInputType === 'latlon' ? 'bg-black/20 font-bold' : 'opacity-50'}`}>Coords</button>
+              </div>
+            </div>
+
+            {pInputType === 'location' ? (
+              <input
+                type="text"
+                value={pLoc}
+                onChange={(e) => onLocChange(e.target.value)}
+                placeholder="City, Country"
+                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition shadow-sm`}
+                required={pInputType === 'location'}
+              />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  value={pLat}
+                  onChange={(e) => onLatChange(e.target.value)}
+                  placeholder="Lat"
+                  className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-2 py-2 ${theme.text} text-sm`}
+                  required={pInputType === 'latlon'}
+                />
+                <input
+                  type="number"
+                  step="any"
+                  value={pLon}
+                  onChange={(e) => onLonChange(e.target.value)}
+                  placeholder="Lon"
+                  className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-2 py-2 ${theme.text} text-sm`}
+                  required={pInputType === 'latlon'}
+                />
+              </div>
+            )}
+
+            {/* Birth Timezone */}
+            <div className="mt-3">
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Birth Timezone</label>
+              <select
+                value={pTimezone}
+                onChange={(e) => onTimezoneChange(e.target.value)}
+                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} text-sm ${theme.focusRing} transition`}
+              >
+                {TIMEZONES.map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderLifeContextSection = (
+    title: string,
+    rStatus: string,
+    setRStatus: (v: string) => void,
+    eStatus: string,
+    setEStatus: (v: string) => void,
+    lFocus: string[],
+    setLFocus: (v: string[]) => void,
+    cGoal: string,
+    setCGoal: (v: string) => void
+  ) => {
+    // Determine if data is "missing" (i.e., still at defaults)
+    const isMissing = rStatus === relStatusOptions[0] && eStatus === empStatusOptions[0] && lFocus.length === 1 && lFocus[0] === 'ALL' && !cGoal.trim();
+
+    return (
+      <div className={`p-4 rounded-xl border transition-all bg-white/[0.03] ${isVedic ? 'border-amber-500/20' : 'border-indigo-500/20'} ${isMissing ? 'ring-2 ring-amber-500/30' : ''}`}>
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Info className={`w-4 h-4 ${theme.textMuted}`} />
+            <h4 className={`text-sm font-semibold uppercase tracking-wider ${theme.text}`}>{title}</h4>
+          </div>
+          {isMissing && (
+            <span className="text-[10px] font-bold text-amber-500 uppercase flex items-center gap-1 animate-pulse">
+              <SparklesIcon className="w-3 h-3" /> Please fill to improve match
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <p className={`text-[10px] font-medium ${theme.textMuted} mb-2 uppercase`}>Relationship Status</p>
+            <div className="flex flex-wrap gap-1.5">
+              {relStatusOptions.map(opt => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setRStatus(opt)}
+                  className={`px-2.5 py-0.5 text-[10px] rounded-full border transition-all ${rStatus === opt ? theme.chipActive : theme.chipInactive}`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className={`text-[10px] font-medium ${theme.textMuted} mb-2 uppercase`}>Employment Status</p>
+            <div className="flex flex-wrap gap-1.5">
+              {empStatusOptions.map(opt => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setEStatus(opt)}
+                  className={`px-2.5 py-0.5 text-[10px] rounded-full border transition-all ${eStatus === opt ? theme.chipActive : theme.chipInactive}`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className={`text-[10px] font-medium ${theme.textMuted} mb-2 uppercase`}>Primary Life Focus (select all that apply)</p>
+            <div className="flex flex-wrap gap-1.5">
+              {lifeFocusOptions.map(opt => {
+                const isChecked = lFocus.includes(opt);
+                return (
+                  <label
+                    key={opt}
+                    className={`px-2.5 py-0.5 text-[10px] rounded-full border transition-all cursor-pointer select-none flex items-center gap-1.5 ${isChecked ? theme.chipActive : theme.chipInactive}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => {
+                        if (isChecked) {
+                          setLFocus(lFocus.filter(f => f !== opt));
+                        } else {
+                          setLFocus([...lFocus, opt]);
+                        }
+                      }}
+                      className="accent-current"
+                    />
+                    {opt}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className={`block text-[10px] font-medium ${theme.textMuted} mb-1 uppercase`}>Goal/Question (Optional)</label>
+            <input
+              type="text"
+              value={cGoal}
+              onChange={(e) => setCGoal(e.target.value)}
+              placeholder="..."
+              className={`w-full text-xs ${theme.inputBg} ${theme.inputBorder} border rounded-md px-2 py-1.5 ${theme.text} outline-none transition`}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const StarryBackground = () => {
+    const stars = useMemo(() =>
+      Array.from({ length: 70 }).map((_, i) => ({
+        id: i,
+        top: Math.random() * 100,
+        left: Math.random() * 100,
+        size: Math.random() * 2 + 1,
+        delay: Math.random() * 4,
+        duration: Math.random() * 3 + 3,
+      })), []);
+    return (
+      <div className="starfield no-print">
+        {stars.map(s => (
+          <span
+            key={s.id}
+            className="star"
+            style={{
+              top: `${s.top}%`,
+              left: `${s.left}%`,
+              width: `${s.size}px`,
+              height: `${s.size}px`,
+              animationDelay: `${s.delay}s`,
+              animationDuration: `${s.duration}s`,
+            }}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  if (showLanding) {
+    return <LandingPage onEnter={() => setShowLanding(false)} />;
+  }
 
   return (
     <>
-      {!isVedic && <StarryBackground />}
+      <style>{`
+        @media print {
+          .no-print, header, form, button, .admin-dashboard, .chatbot-container, .loading-spinner, .mode-switcher, .bg-stars {
+            display: none !important;
+          }
+          body, #root, .min-h-screen {
+            background: white !important;
+            color: black !important;
+            width: 100% !important;
+            height: auto !important;
+            overflow: visible !important;
+            display: block !important;
+            font-size: 11pt;
+          }
+          main {
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          .border, .shadow-xl, .shadow-2xl, .shadow-lg {
+            box-shadow: none !important;
+            border: 1px solid #ccc !important;
+          }
+          h1, h2, h3, h4, p, span, div {
+            color: black !important;
+            text-shadow: none !important;
+          }
+          .pdf-section {
+            break-inside: avoid;
+            page-break-inside: avoid;
+            margin-bottom: 20px;
+            display: block;
+            border: 1px solid #eee;
+          }
+        }
+      `}</style>
+
+      <div className="no-print"><StarryBackground /></div>
       <div className={`min-h-screen ${theme.text} font-sans flex flex-col items-center justify-center p-4 transition-colors duration-500 ${theme.bg}`}>
         <main className="w-full max-w-4xl mx-auto flex flex-col items-center">
-          <header className="text-center mb-8 relative w-full">
-            <div className="flex justify-center items-center gap-4 mb-2">
-              <AstrologyIcon className={`w-12 h-12 ${theme.iconColor}`} />
-              <h1 className={`text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r ${theme.headerGradient}`}>
+          <header className="text-center mb-10 w-full no-print">
+            <div className="flex flex-col items-center gap-3 mb-3">
+              <div className={`p-3 rounded-full ${isVedic ? 'bg-amber-500/10 border border-amber-500/30' : 'bg-indigo-500/10 border border-indigo-500/30'} ${theme.glow}`}>
+                <AstrologyIcon className={`w-10 h-10 ${theme.iconColor}`} />
+              </div>
+              <h1 className={`font-display text-4xl md:text-5xl font-semibold tracking-wide text-transparent bg-clip-text bg-gradient-to-r ${theme.headerGradient}`}>
                 Celestial Insights
               </h1>
+              <div className="flex items-center gap-3 text-amber-400/60">
+                <span className="h-px w-16 bg-gradient-to-r from-transparent to-amber-400/50"></span>
+                <span className="text-sm">✦</span>
+                <span className="h-px w-16 bg-gradient-to-l from-transparent to-amber-400/50"></span>
+              </div>
             </div>
-            <p className={`${theme.textMuted} text-lg`}>
+
+            <div className="flex justify-center gap-2 items-center mb-4">
+              <button
+                onClick={() => setShowAdmin(!showAdmin)}
+                className={`text-xs px-3 py-1.5 rounded-full transition-colors border ${isVedic
+                  ? 'text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30'
+                  : 'text-indigo-200 bg-indigo-500/10 hover:bg-indigo-500/20 border-indigo-500/30'
+                  } uppercase tracking-widest font-semibold`}
+              >
+                {showAdmin ? 'Close Admin' : 'Admin'}
+              </button>
+            </div>
+
+            <p className={`${theme.textMuted} text-lg font-serif italic`}>
               Uncover your cosmic blueprint. Choose your system and enter your birth details.
             </p>
 
-            {/* Mode Switcher */}
             <div className="flex justify-center mt-6">
-              <div className={`flex p-1 rounded-xl ${isVedic ? 'bg-amber-100/50' : 'bg-slate-800/50'} border ${theme.panelBorder}`}>
+              <div className={`flex p-1 rounded-full glass ${theme.panelBorder}`}>
                 <button
                   onClick={() => { setMode('single'); setCompatibilityResult(null); setHoroscope(null); }}
-                  className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${mode === 'single'
-                    ? (isVedic ? 'bg-amber-700 text-white shadow-lg' : 'bg-indigo-600 text-white shadow-lg')
-                    : `${theme.textMuted} hover:opacity-80`
+                  className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${mode === 'single'
+                    ? `${theme.btnActive} shadow-lg`
+                    : `${theme.btnInactive}`
                     }`}
                 >
                   Single Analysis
                 </button>
                 <button
-                  onClick={() => { setMode('compatibility'); setCompatibilityResult(null); setHoroscope(null); }}
-                  className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${mode === 'compatibility'
-                    ? (isVedic ? 'bg-red-700 text-white shadow-lg' : 'bg-pink-600 text-white shadow-lg')
-                    : `${theme.textMuted} hover:opacity-80`
+                  onClick={() => {
+                    if (!requirePro('Compatibility Match')) return;
+                    setMode('compatibility'); setCompatibilityResult(null); setHoroscope(null);
+                  }}
+                  className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${mode === 'compatibility'
+                    ? `${theme.btnActive} shadow-lg`
+                    : `${theme.btnInactive}`
                     }`}
                 >
                   Compatibility Match
                 </button>
               </div>
             </div>
-            {/* Header Actions: Admin, Import, Export */}
-            <div className="absolute top-0 right-0 flex gap-2">
-              <button
-                onClick={handleImportClick}
-                title="Import Backup"
-                className={`p-1 rounded-md transition-colors shadow-sm ${isVedic
-                  ? 'text-amber-900 bg-amber-200/50 hover:bg-amber-200 border border-amber-300'
-                  : 'text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600'
-                  }`}
-              >
-                <UploadIcon className="w-4 h-4" />
-              </button>
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileImport}
-                accept=".json"
-                className="hidden"
-              />
-              <button
-                onClick={handleRecoverData}
-                title="Recover Lost Session"
-                className={`p-1 rounded-md transition-colors shadow-sm ${isVedic
-                  ? 'text-amber-900 bg-amber-200/50 hover:bg-amber-200 border border-amber-300'
-                  : 'text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600'
-                  }`}
-              >
-                <RefreshCcw className="w-4 h-4" />
-              </button>
-              <button
-                onClick={handleExportProfiles}
-                title="Export Backup"
-                disabled={savedProfiles.length === 0}
-                className={`p-1 rounded-md transition-colors shadow-sm disabled:opacity-50 ${isVedic
-                  ? 'text-amber-900 bg-amber-200/50 hover:bg-amber-200 border border-amber-300'
-                  : 'text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600'
-                  }`}
-              >
-                <DownloadIcon className="w-4 h-4" />
-              </button>
-              {savedProfiles.length > 0 && (
-                <button
-                  onClick={clearHistory}
-                  title="Clear All History"
-                  className={`p-1 rounded-md transition-colors shadow-sm ${isVedic
-                    ? 'text-red-900 bg-red-200/50 hover:bg-red-200 border border-red-300'
-                    : 'text-red-400 bg-slate-800 hover:bg-slate-700 border border-slate-600'
-                    }`}
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
-                  </svg>
-                </button>
-              )}
-              <button
-                onClick={() => setShowAdmin(!showAdmin)}
-                className={`text-xs px-3 py-1 rounded-md transition-colors shadow-sm ${isVedic
-                  ? 'text-amber-900 bg-amber-200/50 hover:bg-amber-200 border border-amber-300'
-                  : 'text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-600'
-                  } uppercase tracking-widest font-bold ml-2`}
-              >
-                {showAdmin ? 'Close Admin' : 'Admin'}
-              </button>
-            </div>
           </header>
 
-          {/* Conditional Rendering for AdminDashboard */}
           {showAdmin ? (
-            <AdminDashboard />
+            <div className="admin-dashboard">
+              <AdminDashboard />
+            </div>
           ) : (
             <>
-              <div className={`w-full md:max-w-3xl ${theme.panelBg} ${theme.panelBorder} border rounded-lg shadow-2xl p-6 md:p-8 mb-8 backdrop-blur-xl`}>
+              <div className={`w-full ${mode === 'compatibility' ? 'max-w-4xl' : 'max-w-3xl'} ${theme.panelBg} ${theme.panelBorder} border rounded-2xl shadow-2xl p-6 md:p-8 mb-8 transition-all duration-500 no-print`}>
                 <div className="flex justify-center mb-6">
-                  <div className={`p-1 rounded-lg flex space-x-1 ${isVedic ? 'bg-amber-100 border border-amber-200' : 'bg-slate-800 border border-slate-700'}`}>
+                  <div className={`p-1 rounded-lg flex space-x-1 glass ${theme.panelBorder}`}>
                     <button
                       onClick={() => setAstrologySystem('Western')}
                       className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Western'
-                        ? 'bg-indigo-600 text-white shadow-md'
-                        : `${theme.textMuted} hover:bg-black/5`
+                        ? 'bg-indigo-500 text-white shadow-md'
+                        : `${theme.btnInactive} hover:bg-white/[0.05]`
                         }`}
                     >
                       Western
@@ -651,8 +1026,8 @@ const App: React.FC = () => {
                     <button
                       onClick={() => setAstrologySystem('Vedic')}
                       className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Vedic'
-                        ? 'bg-red-700 text-white shadow-md'
-                        : `${theme.textMuted} hover:bg-black/5`
+                        ? 'bg-amber-500 text-white shadow-md'
+                        : `${theme.btnInactive} hover:bg-white/[0.05]`
                         }`}
                     >
                       Vedic
@@ -660,245 +1035,314 @@ const App: React.FC = () => {
                   </div>
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-6 mb-6">
-                  {/* Name Input with Smart Logic */}
-                  <div>
-                    <div className="flex justify-between items-end mb-2">
-                      <label htmlFor="name" className={`block text-sm font-medium ${theme.textMuted}`}>Name</label>
-                      {/* Optional Load Analysis Button */}
-                      {matchedProfile && (
-                        <button
-                          type="button"
-                          onClick={() => applyProfile(matchedProfile)}
-                          className={`text-xs px-3 py-0.5 rounded-full border transition-colors flex items-center gap-1 ${isVedic
-                            ? 'bg-amber-200 text-amber-900 border-amber-300 hover:bg-amber-300'
-                            : 'bg-indigo-900 text-indigo-300 border-indigo-700 hover:bg-indigo-800'
-                            }`}
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-3 h-3">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                          </svg>
-                          Load Analysis
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <input
-                        id="name"
-                        type="text"
-                        value={name}
-                        onChange={handleNameChange}
-                        list="saved-names"
-                        placeholder="Type name to auto-load saved details..."
-                        autoComplete="off"
-                        className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                        required
-                      />
-                      {matchedProfile && (
-                        <div className="absolute right-2 top-2.5">
-                          <span className="flex h-3 w-3">
-                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isVedic ? 'bg-amber-500' : 'bg-green-400'}`}></span>
-                            <span className={`relative inline-flex rounded-full h-3 w-3 ${isVedic ? 'bg-amber-600' : 'bg-green-500'}`}></span>
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Datalist for autocomplete - deduplicated names */}
-                    <datalist id="saved-names">
-                      {[...new Set(savedProfiles.map(p => p.name))].map((uniqueName, index) => (
-                        <option key={index} value={uniqueName} />
-                      ))}
-                    </datalist>
-                    {matchedProfile && (
-                      <p className={`text-xs mt-1 italic ${theme.textMuted}`}>
-                        Found profile! Details for <strong>{matchedProfile.name}</strong> loaded.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div>
-                      <label htmlFor="date" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Date of Birth</label>
-                      <input
-                        id="date"
-                        type="date"
-                        value={date}
-                        onChange={(e) => setDate(e.target.value)}
-                        className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="time" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Time of Birth</label>
-                      <input
-                        id="time"
-                        type="time"
-                        value={time}
-                        onChange={(e) => setTime(e.target.value)}
-                        className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                        required
-                      />
-                    </div>
-                    <div className="md:col-span-1">
-                      <div className="flex justify-between items-center mb-2">
-                        <label htmlFor={inputType === 'location' ? 'location' : 'latitude'} className={`block text-sm font-medium ${theme.textMuted}`}>
-                          Birth Place
-                        </label>
-                        <div className={`flex items-center text-xs rounded-md border ${theme.inputBorder} overflow-hidden`}>
-                          <button type="button" onClick={() => setInputType('location')} className={`px-2 py-0.5 transition-colors ${inputType === 'location' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>
-                            Name
-                          </button>
-                          <button type="button" onClick={() => setInputType('latlon')} className={`px-2 py-0.5 transition-colors ${inputType === 'latlon' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>
-                            Lat/Lon
-                          </button>
-                        </div>
-                      </div>
-
-                      {inputType === 'location' ? (
-                        <input
-                          id="location"
-                          type="text"
-                          value={location}
-                          onChange={(e) => setLocation(e.target.value)}
-                          placeholder="e.g., Delhi, India"
-                          className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                          required={inputType === 'location'}
-                        />
-                      ) : (
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            id="latitude"
-                            type="text"
-                            value={latitude}
-                            onChange={(e) => setLatitude(e.target.value)}
-                            placeholder="Lat"
-                            className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                            required={inputType === 'latlon'}
-                          />
-                          <input
-                            id="longitude"
-                            type="text"
-                            value={longitude}
-                            onChange={(e) => setLongitude(e.target.value)}
-                            placeholder="Lon"
-                            className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                            required={inputType === 'latlon'}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Person 2 Fields for Compatibility Mode */}
-                  {mode === 'compatibility' && (
-                    <div className={`mt-10 pt-10 border-t ${theme.panelBorder} space-y-6 animate-fade-in`}>
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold ${isVedic ? 'bg-red-100 text-red-800' : 'bg-pink-100 text-pink-800'}`}>2</div>
-                        <h3 className="text-xl font-bold">Partner Details</h3>
-                      </div>
-
-                      <div>
-                        <label htmlFor="name2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Partner Name</label>
-                        <input
-                          id="name2"
-                          type="text"
-                          value={name2}
-                          onChange={handleNameChange2}
-                          list="saved-names"
-                          placeholder="Partner's name..."
-                          autoComplete="off"
-                          className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                          required={mode === 'compatibility'}
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="relationshipType" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Relationship Type</label>
-                        <select
-                          id="relationshipType"
-                          value={relationshipType}
-                          onChange={(e) => setRelationshipType(e.target.value)}
-                          className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                        >
-                          <option value="Romantic">Romantic Partner</option>
-                          <option value="Business">Business Partner</option>
-                          <option value="Friend">Friendship</option>
-                          <option value="Family">Family Member</option>
-                          <option value="Parent/Child">Parent/Child</option>
-                          <option value="Mentor/Student">Mentor/Student</option>
-                        </select>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div>
-                          <label htmlFor="date2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Date of Birth</label>
-                          <input
-                            id="date2"
-                            type="date"
-                            value={date2}
-                            onChange={(e) => setDate2(e.target.value)}
-                            className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                            required={mode === 'compatibility'}
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="time2" className={`block text-sm font-medium ${theme.textMuted} mb-2`}>Time of Birth</label>
-                          <input
-                            id="time2"
-                            type="time"
-                            value={time2}
-                            onChange={(e) => setTime2(e.target.value)}
-                            className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                            required={mode === 'compatibility'}
-                          />
-                        </div>
-                        <div>
-                          <div className="flex justify-between items-center mb-2">
-                            <label className={`block text-sm font-medium ${theme.textMuted}`}>Birth Place</label>
-                            <div className={`flex items-center text-xs rounded-md border ${theme.inputBorder} overflow-hidden`}>
-                              <button type="button" onClick={() => setInputType2('location')} className={`px-2 py-0.5 transition-colors ${inputType2 === 'location' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>Name</button>
-                              <button type="button" onClick={() => setInputType2('latlon')} className={`px-2 py-0.5 transition-colors ${inputType2 === 'latlon' ? (isVedic ? 'bg-amber-200 text-amber-900' : 'bg-slate-600 text-white') : (isVedic ? 'bg-amber-100 hover:bg-amber-200/50' : 'bg-slate-700/50 hover:bg-slate-600/50')}`}>Lat/Lon</button>
+                <form onSubmit={handleSubmit} className="space-y-6">
+                  {mode === 'single' ? (
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="space-y-4">
+                          <div className="relative">
+                            <label htmlFor="name" className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Name</label>
+                            <input
+                              id="name"
+                              type="text"
+                              value={name}
+                              onChange={handleNameChange}
+                              onFocus={() => setShowNameSuggestions(true)}
+                              onBlur={() => setTimeout(() => setShowNameSuggestions(false), 150)}
+                              placeholder="Your Name"
+                              autoComplete="off"
+                              className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                              required
+                            />
+                            <datalist id="name-suggestions">
+                              {savedProfiles.map(p => (
+                                <option key={p.id || p.name} value={p.name} />
+                              ))}
+                            </datalist>
+                            {showNameSuggestions && name.trim() && (
+                              <div className="absolute z-30 w-full mt-1 glass-strong border border-white/10 rounded-lg overflow-hidden shadow-xl">
+                                {savedProfiles
+                                  .filter(p => p.name.toLowerCase().includes(name.trim().toLowerCase()))
+                                  .slice(0, 8)
+                                  .map(p => (
+                                    <button
+                                      key={p.id || p.name}
+                                      type="button"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        handleLoadInputs(p, 'p1');
+                                        setShowNameSuggestions(false);
+                                      }}
+                                      className="w-full text-left px-3 py-2 text-sm text-slate-200 hover:bg-amber-500/10 flex justify-between items-center"
+                                    >
+                                      <span>{p.name}</span>
+                                      <span className="text-[10px] text-slate-500">{p.data?.astrologySystem || 'No reading yet'}</span>
+                                    </button>
+                                  ))}
+                                {savedProfiles.filter(p => p.name.toLowerCase().includes(name.trim().toLowerCase())).length === 0 && (
+                                  <div className="px-3 py-2 text-sm text-slate-500 italic">No saved profile found</div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor="timezone" className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Birth Timezone</label>
+                            <select
+                              id="timezone"
+                              value={timezone}
+                              onChange={(e) => setTimezone(e.target.value)}
+                              className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition text-sm`}
+                            >
+                              {TIMEZONES.map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <label htmlFor="date" className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Birth Date</label>
+                              <input
+                                id="date"
+                                type="date"
+                                value={date}
+                                onChange={(e) => setDate(e.target.value)}
+                                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                                required
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="time" className={`block text-xs font-semibold uppercase tracking-wider mb-1 ${theme.textMuted}`}>Birth Time</label>
+                              <input
+                                id="time"
+                                type="time"
+                                value={time}
+                                onChange={(e) => setTime(e.target.value)}
+                                className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                                required
+                              />
                             </div>
                           </div>
-                          {inputType2 === 'location' ? (
+                        </div>
+
+                        <div className="space-y-4">
+                          <div className="flex justify-between items-center mb-1">
+                            <label className={`block text-xs font-semibold uppercase tracking-wider ${theme.textMuted}`}>
+                              Birth Place
+                            </label>
+                            <div className={`flex items-center text-xs rounded-md border ${theme.inputBorder} overflow-hidden`}>
+                              <button type="button" onClick={() => setInputType('location')} className={`px-2 py-0.5 transition-colors ${inputType === 'location' ? theme.chipActive : theme.chipInactive}`}>
+                                Name
+                              </button>
+                              <button type="button" onClick={() => setInputType('latlon')} className={`px-2 py-0.5 transition-colors ${inputType === 'latlon' ? theme.chipActive : theme.chipInactive}`}>
+                                Lat/Lon
+                              </button>
+                            </div>
+                          </div>
+
+                          {inputType === 'location' ? (
                             <input
+                              id="location"
                               type="text"
-                              value={location2}
-                              onChange={(e) => setLocation2(e.target.value)}
-                              placeholder="e.g., London, UK"
+                              value={location}
+                              onChange={(e) => setLocation(e.target.value)}
+                              placeholder="e.g., Delhi, India"
                               className={`w-full ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
-                              required={mode === 'compatibility' && inputType2 === 'location'}
+                              required={inputType === 'location'}
                             />
                           ) : (
                             <div className="grid grid-cols-2 gap-2">
-                              <input type="text" value={latitude2} onChange={(e) => setLatitude2(e.target.value)} placeholder="Lat" className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`} required={mode === 'compatibility' && inputType2 === 'latlon'} />
-                              <input type="text" value={longitude2} onChange={(e) => setLongitude2(e.target.value)} placeholder="Lon" className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`} required={mode === 'compatibility' && inputType2 === 'latlon'} />
+                              <input
+                                id="latitude"
+                                type="text"
+                                value={latitude}
+                                onChange={(e) => setLatitude(e.target.value)}
+                                placeholder="Lat"
+                                className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                                required={inputType === 'latlon'}
+                              />
+                              <input
+                                id="longitude"
+                                type="text"
+                                value={longitude}
+                                onChange={(e) => setLongitude(e.target.value)}
+                                placeholder="Lon"
+                                className={`w-full text-sm ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 ${theme.text} ${theme.focusRing} transition`}
+                                required={inputType === 'latlon'}
+                              />
                             </div>
                           )}
                         </div>
                       </div>
+
+                      {renderLifeContextSection("Current Life Context", relStatus, setRelStatus, empStatus, setEmpStatus, lifeFocus, setLifeFocus, customGoal, setCustomGoal)}
+
+                      {/* Grounded-reading interview (optional) */}
+                      <div className="space-y-3">
+                        {interviewStep === 'p1' ? (
+                          <InterviewStep
+                            personLabel={name || 'This Person'}
+                            name={name}
+                            date={date}
+                            time={time}
+                            locationInput={inputType === 'location'
+                              ? { type: 'name', value: location }
+                              : { type: 'coords', lat: parseFloat(latitude) || 0, lon: parseFloat(longitude) || 0 }}
+                            astrologySystem={astrologySystem}
+                            lifeContext={{ relationshipStatus: relStatus, employmentStatus: empStatus, lifeFocus, customGoal: customGoal.trim() || undefined }}
+                            onComplete={(answers) => { setInterview1(answers); setInterviewStep('none'); }}
+                            onSkip={() => { setInterview1(null); setInterviewStep('none'); }}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setInterviewStep('p1')}
+                            className={`w-full py-2.5 rounded-xl border text-sm font-semibold transition-all ${interview1 ? 'border-amber-400/40 text-amber-300 bg-amber-500/10' : 'border-white/15 text-slate-300 hover:border-amber-400/40'}`}
+                          >
+                            {interview1 ? '✓ Interview done — redo' : '✦ Enhance accuracy (optional)'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <button
+                          type="button"
+                          onClick={handleSaveProfile}
+                          disabled={isLoading || saveStatus === 'saving'}
+                          className="sm:col-span-1 py-3.5 px-4 rounded-xl border text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-60 ${saveStatus === 'saved'
+                            ? 'border-green-400/40 text-green-300 bg-green-500/10'
+                            : 'border-white/15 text-slate-300 hover:border-amber-400/40'}"
+                        >
+                          {saveStatus === 'saving' ? 'Saving...' : saveStatus === 'saved' ? '✓ Saved' : '💾 Save Profile'}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isLoading}
+                          className="sm:col-span-2 flex items-center justify-center gap-2 font-semibold py-3.5 px-6 rounded-xl transition-all transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${theme.btnPrimary} ${theme.glow}"
+                        >
+                          {isLoading ? 'Consulting the Stars...' : 'Generate Chart'}
+                          {!isLoading && <SparklesIcon className="w-5 h-5" />}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-8 animate-fade-in">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative">
+                        {renderProfileInput(
+                          "Person A", name, handleNameChange, date, setDate, time, setTime, location, setLocation, latitude, setLatitude, longitude, setLongitude, inputType, setInputType, timezone, setTimezone, (p) => handleLoadInputs(p, 'p1'), matchedProfile
+                        )}
+
+                        <div className={`hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3 py-2 rounded-full items-center justify-center shadow-md z-10 ${isVedic
+                          ? 'glass text-amber-300 border-amber-500/30'
+                          : 'bg-white/[0.06] text-slate-300 border-white/10'
+                          }`}>
+                          <span className="text-lg">⇄</span>
+                        </div>
+
+                        {renderProfileInput(
+                          "Person B", name2, handleNameChange2, date2, setDate2, time2, setTime2, location2, setLocation2, latitude2, setLatitude2, longitude2, setLongitude2, inputType2, setInputType2, timezone2, setTimezone2, (p) => handleLoadInputs(p, 'p2'), matchedProfile2
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {renderLifeContextSection(`Context: ${name || 'Person A'}`, relStatus, setRelStatus, empStatus, setEmpStatus, lifeFocus, setLifeFocus, customGoal, setCustomGoal)}
+                        {renderLifeContextSection(`Context: ${name2 || 'Person B'}`, relStatus2, setRelStatus2, empStatus2, setEmpStatus2, lifeFocus2, setLifeFocus2, customGoal2, setCustomGoal2)}
+                      </div>
+
+                      {/* Grounded-reading interviews (optional) */}
+                      <div className="space-y-3">
+                        {interviewStep === 'p1' ? (
+                          <InterviewStep
+                            personLabel={name || 'Person A'}
+                            name={name}
+                            date={date}
+                            time={time}
+                            locationInput={inputType === 'location'
+                              ? { type: 'name', value: location }
+                              : { type: 'coords', lat: parseFloat(latitude) || 0, lon: parseFloat(longitude) || 0 }}
+                            astrologySystem={astrologySystem}
+                            lifeContext={{ relationshipStatus: relStatus, employmentStatus: empStatus, lifeFocus, customGoal: customGoal.trim() || undefined }}
+                            onComplete={(answers) => { setInterview1(answers); setInterviewStep('p2'); }}
+                            onSkip={() => { setInterview1(null); setInterviewStep('p2'); }}
+                          />
+                        ) : interviewStep === 'p2' ? (
+                          <InterviewStep
+                            personLabel={name2 || 'Person B'}
+                            name={name2}
+                            date={date2}
+                            time={time2}
+                            locationInput={inputType2 === 'location'
+                              ? { type: 'name', value: location2 }
+                              : { type: 'coords', lat: parseFloat(latitude2) || 0, lon: parseFloat(longitude2) || 0 }}
+                            astrologySystem={astrologySystem}
+                            lifeContext={{ relationshipStatus: relStatus2, employmentStatus: empStatus2, lifeFocus: lifeFocus2, customGoal: customGoal2.trim() || undefined }}
+                            onComplete={(answers) => { setInterview2(answers); setInterviewStep('none'); }}
+                            onSkip={() => { setInterview2(null); setInterviewStep('none'); }}
+                          />
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setInterviewStep('p1')}
+                              className={`py-2.5 rounded-xl border text-sm font-semibold transition-all ${interview1 ? 'border-amber-400/40 text-amber-300 bg-amber-500/10' : 'border-white/15 text-slate-300 hover:border-amber-400/40'}`}
+                            >
+                              {interview1 ? '✓ Person A interview done' : '✦ Interview Person A (optional)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInterviewStep('p2')}
+                              className={`py-2.5 rounded-xl border text-sm font-semibold transition-all ${interview2 ? 'border-amber-400/40 text-amber-300 bg-amber-500/10' : 'border-white/15 text-slate-300 hover:border-amber-400/40'}`}
+                            >
+                              {interview2 ? '✓ Person B interview done' : '✦ Interview Person B (optional)'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={`p-6 rounded-lg border ${theme.panelBorder} ${theme.cardBg} text-center`}>
+                        <h3 className={`text-lg font-bold mb-4 ${theme.labelColor}`}>Relationship Context</h3>
+                        <div className="flex flex-col md:flex-row items-center justify-center gap-3 text-sm">
+                          <span className={theme.textMuted}>Person A is the</span>
+                          <select
+                            id="rel1"
+                            value={relationshipA}
+                            onChange={(e) => setRelationshipA(e.target.value)}
+                            className={`px-3 py-2 rounded-md ${theme.inputBg} ${theme.inputBorder} border ${theme.text} font-medium outline-none focus:ring-2`}
+                          >
+                            {relationshipOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                          </select>
+                          <span className={theme.textMuted}>...and Person B is the</span>
+                          <select
+                            id="rel2"
+                            value={relationshipB}
+                            onChange={(e) => setRelationshipB(e.target.value)}
+                            className={`px-3 py-2 rounded-md ${theme.inputBg} ${theme.inputBorder} border ${theme.text} font-medium outline-none focus:ring-2`}
+                          >
+                            {relationshipOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                          </select>
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={isLoading}
+                        className={`w-full py-4 rounded-xl font-bold text-lg shadow-lg flex items-center justify-center gap-3 transition-all transform hover:scale-[1.01] active:scale-[0.99] ${theme.btnPrimary} ${theme.glow} disabled:opacity-70 disabled:cursor-not-allowed`}
+                      >
+                        {isLoading ? (
+                          <>
+                            <LoadingSpinner /> Analyzing...
+                          </>
+                        ) : (
+                          <>
+                            Analyze Compatibility <SparklesIcon className="w-5 h-5" />
+                          </>
+                        )}
+                      </button>
                     </div>
                   )}
                 </form>
-                <button
-                  type="submit"
-                  onClick={handleSubmit}
-                  disabled={isLoading}
-                  className={`w-full flex items-center justify-center gap-2 font-semibold py-3 px-6 rounded-md transition-transform transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${mode === 'compatibility'
-                    ? (isVedic ? 'bg-red-800 hover:bg-red-700' : 'bg-pink-600 hover:bg-pink-500')
-                    : (astrologySystem === 'Western' ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-red-800 hover:bg-red-700')
-                    }`}
-                >
-                  {isLoading ? 'Consulting the Stars...' : (mode === 'single' ? 'Generate Chart' : 'Check Compatibility')}
-                  {!isLoading && <SparklesIcon className="w-5 h-5" />}
-                </button>
               </div>
 
               <div className="w-full md:max-w-3xl">
                 {isLoading && <LoadingSpinner />}
-                {error && <div className="text-center text-red-400 bg-red-900/50 border border-red-700 p-4 rounded-lg">{error}</div>}
+                {error && <div className="text-center text-red-300 bg-red-500/10 border border-red-500/30 p-4 rounded-xl">{error}</div>}
 
                 <div ref={reportRef}>
                   {horoscope && <HoroscopeDisplay horoscopeData={horoscope} />}
@@ -906,24 +1350,33 @@ const App: React.FC = () => {
                 </div>
 
                 {horoscope && !isLoading && (
-                  <div className="mt-8 text-center">
+                  <div className="mt-8 text-center no-print">
                     <button
-                      onClick={handleDownloadPdf}
-                      disabled={isDownloading}
-                      className={`inline-flex items-center justify-center gap-2 font-semibold py-2 px-5 rounded-md transition-transform transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${isVedic
-                        ? 'bg-amber-600 hover:bg-amber-500 disabled:bg-amber-800 text-white'
-                        : 'bg-slate-600 hover:bg-slate-500 disabled:bg-slate-700 text-white'
-                        }`}
+                      onClick={handlePrint}
+                      className={`inline-flex items-center justify-center gap-2 font-semibold py-2.5 px-6 rounded-full transition-all transform active:scale-95 shadow-lg ${theme.btnPrimary} ${theme.glow}`}
                     >
                       <DownloadIcon className="w-5 h-5" />
-                      {isDownloading ? 'Generating PDF...' : 'Download as PDF'}
+                      Print / Save as PDF
                     </button>
                   </div>
                 )}
 
                 {(horoscope || compatibilityResult) && !isLoading && (
-                  <div className="mt-8 w-full">
-                    <Chatbot context={horoscope || compatibilityResult!} isVedic={isVedic} />
+                  <div className="mt-8 w-full chatbot-container no-print">
+                    {isPro ? (
+                      <Chatbot context={horoscope || compatibilityResult!} isVedic={isVedic} />
+                    ) : (
+                      <div className="glass-strong rounded-2xl border border-amber-400/20 p-6 text-center">
+                        <p className="font-serif text-lg text-white mb-2">Ask the AI Astrologer</p>
+                        <p className="text-slate-400 text-sm mb-4">Chat with your chart and get answers to any question.</p>
+                        <button
+                          onClick={() => setUpgradeFeature('AI Astrologer Chat')}
+                          className="px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white font-semibold hover:from-amber-400 hover:to-orange-400 transition-all"
+                        >
+                          Unlock with Pro
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -931,6 +1384,20 @@ const App: React.FC = () => {
           )}
         </main>
       </div>
+
+      {isAdmin && (
+        <div className="fixed top-4 right-4 z-40 px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold shadow-lg">
+          ✦ Developer Mode
+        </div>
+      )}
+
+      <UpgradeModal
+        open={upgradeFeature !== null}
+        onClose={() => setUpgradeFeature(null)}
+        onUpgrade={handleUpgrade}
+        onAdminUnlock={handleAdminVerify}
+        feature={upgradeFeature || undefined}
+      />
     </>
   );
 };
