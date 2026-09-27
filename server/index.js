@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import db from './db.js';
 import Stripe from 'stripe';
 import { computeChart } from './ephemeris.js';
+import { dailyForecast } from './forecast.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -256,6 +257,40 @@ app.post('/api/ephemeris', (req, res) => {
   } catch (e) {
     console.error('Ephemeris error:', e);
     res.status(500).json({ error: 'Failed to compute ephemeris' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Daily forecast - consumed by Jarvis, not by the browser UI.
+//
+// Returns what is astronomically true today relative to a stored profile's
+// natal chart. Deliberately no interpretation and no LLM: Jarvis phrases it,
+// using its own memory of the user. See server/forecast.js.
+//
+// GET /api/forecast/daily?id=12
+// GET /api/forecast/daily?name=Shailendra      (newest match wins)
+app.get('/api/forecast/daily', (req, res) => {
+  const { id, name } = req.query;
+  if (!id && !name) {
+    return res.status(400).json({ ok: false, error: 'id or name is required' });
+  }
+
+  const row = id
+    ? db.prepare('SELECT * FROM profiles WHERE id = ?').get(id)
+    : db.prepare('SELECT * FROM profiles WHERE name = ? ORDER BY created_at DESC').get(name);
+
+  if (!row) return res.status(404).json({ ok: false, error: 'Profile not found' });
+
+  try {
+    res.json(dailyForecast(rowToProfile(row)));
+  } catch (e) {
+    if (e && e.code === 'INCOMPLETE_PROFILE') {
+      // 422, not 500: the request was fine, the stored profile is not. A caller
+      // can act on that difference, and it must never look like a server fault.
+      return res.status(422).json({ ok: false, error: String(e.message) });
+    }
+    console.error('Forecast error:', e);
+    res.status(500).json({ ok: false, error: 'Failed to compute forecast' });
   }
 });
 

@@ -6,6 +6,7 @@ import {
     AstrologySystem,
     InterviewAnswer,
 } from "../types";
+import { computeBirthUtc as sharedComputeBirthUtc } from "../server/birthTime.js";
 
 // ---------------------------------------------------------------------------
 // Ollama configuration
@@ -160,38 +161,14 @@ async function resolveCoordinates(locationInput: LocationInput): Promise<{ lat: 
 }
 
 // Convert local birth date/time in an IANA timezone to a UTC instant.
+//
+// The implementation lives in server/birthTime.js because the Express server
+// needs the identical conversion for /api/forecast/daily. It was private here
+// until then, and two copies of this function would eventually disagree - which
+// would show up as a rising sign that differs between the HUD and the app.
+// One implementation, imported by both.
 function computeBirthUtc(date: string, time: string, timeZone?: string): string {
-    const [y, mo, d] = date.split('-').map(Number);
-    const [hh, mm] = time.split(':').map(Number);
-    const nominal = new Date(Date.UTC(y, mo - 1, d, hh || 0, mm || 0, 0));
-
-    if (!timeZone) return nominal.toISOString(); // fallback: treat as UTC
-
-    try {
-        const offsetMs = (dt: Date): number => {
-            const fmt = new Intl.DateTimeFormat('en-US', {
-                timeZone,
-                hour12: false,
-                year: 'numeric', month: '2-digit', day: '2-digit',
-                hour: '2-digit', minute: '2-digit', second: '2-digit',
-            });
-            const parts: Record<string, string> = {};
-            for (const p of fmt.formatToParts(dt)) parts[p.type] = p.value;
-            const asUtc = Date.UTC(
-                Number(parts.year), Number(parts.month) - 1, Number(parts.day),
-                Number(parts.hour) % 24, Number(parts.minute), Number(parts.second)
-            );
-            return asUtc - dt.getTime();
-        };
-
-        // Two passes to correctly handle DST edge cases near midnight.
-        let offset = offsetMs(nominal);
-        offset = offsetMs(new Date(nominal.getTime() - offset));
-        return new Date(nominal.getTime() - offset).toISOString();
-    } catch (e) {
-        console.warn('Timezone conversion failed (' + timeZone + '), falling back to UTC:', e);
-        return nominal.toISOString();
-    }
+    return sharedComputeBirthUtc(date, time, timeZone);
 }
 
 // Build the exact positions block to inject into the LLM prompt.
