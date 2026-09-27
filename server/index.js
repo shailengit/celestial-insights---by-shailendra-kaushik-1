@@ -17,7 +17,35 @@ dotenv.config({ path: path.join(__dirname, '..', '.env.local') });
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
+// CORS: only this app's own origins may call the API from a browser.
+//
+// This was `app.use(cors())` with no options, which matches every origin. Any
+// page the user happened to visit could therefore read GET /api/profiles -
+// name, date AND time of birth, and location, for every stored profile - and
+// after /api/forecast/daily was added, their natal chart with it.
+//
+// A request with no Origin header is not a browser, so it is allowed: that is
+// the Vite dev proxy and the server-to-server call from Jarvis's relay. Browser
+// requests are checked against the allowlist, and a rejected one simply gets no
+// CORS header - which is how a browser is told to refuse the response. Throwing
+// instead would turn a refusal into a 500 and make it look like a server fault.
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.ALLOWED_ORIGINS ||
+    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      callback(null, !origin || ALLOWED_ORIGINS.has(origin));
+    },
+  })
+);
 
 // Stripe webhook must receive the RAW body (before express.json parses it)
 // so the signature can be verified. Registered before the JSON parser.
