@@ -1,0 +1,204 @@
+ASTROLOGY APP — PHASE 2 BUILD THE WESTERN ASTROLOGY BACKGROUND:
+CELESTIAL OBSERVATORY
+
+Phase 1 created the animated Cosmic Portal landing page.
+
+Now extend the visualization architecture to create the Western
+Astrology experience.
+
+IMPORTANT: Do not rebuild the visualization infrastructure from scratch.
+
+Reuse the common cosmic rendering components created in Phase 1 wherever
+appropriate.
+
+The supplied concept image remains a DESIGN REFERENCE ONLY. Do not use
+it as a static background.
+
+FIRST: inspect the current implementation.
+
+Determine: 1. What visualization components were created in Phase 1? 2.
+How is the landing-page scene initialized? 3. How can common components
+be reused? 4. How is the Western Astrology page currently structured? 5.
+What astrology calculation API/data structure already exists? 6. Do not
+rewrite existing astrology calculations.
+
+GOAL
+
+Create a “Celestial Observatory” visual identity for the Western
+Astrology page.
+
+It should feel like a sophisticated futuristic astronomical observatory.
+
+COLOR/ATMOSPHERE
+
+Primary: - deep black - midnight blue - indigo - violet - subtle
+white/blue stars - restrained gold highlights
+
+Do not make it excessively bright.
+
+VISUAL ELEMENTS
+
+Create or reuse:
+
+1.  Star field
+    -   dense but elegant
+    -   subtle movement
+2.  Constellation field
+    -   thin connecting lines
+    -   subtle glow
+    -   constellations should slowly appear/disappear or drift very
+        subtly
+3.  Zodiac wheel
+    -   large circular geometry
+    -   12 zodiac signs
+    -   elegant line work
+    -   slow rotation or extremely subtle motion
+4.  Planetary system
+    -   Sun
+    -   Moon
+    -   Mercury
+    -   Venus
+    -   Mars
+    -   Jupiter
+    -   Saturn
+    -   Uranus
+    -   Neptune
+    -   Pluto if supported by the existing astrology engine
+5.  Planetary orbits
+    -   thin translucent orbital paths
+    -   subtle glow
+6.  Atmospheric effects
+    -   nebula
+    -   particles
+    -   restrained bloom
+7.  Mouse interaction
+    -   subtle camera/parallax response
+
+APPLICATION UI
+
+The actual Western Astrology page UI should remain HTML/CSS/React/etc.
+
+Typical controls:
+
+Date of Birth Time of Birth Birth Location
+
+[ GENERATE CHART ]
+
+Do not render form controls as Three.js objects.
+
+The cosmic scene should sit behind or around the application UI.
+
+IMPORTANT: KEEP THE INPUT AREA READABLE.
+
+Do not put the brightest stars, planets, or bloom directly behind text
+fields.
+
+CHART GENERATION FLOW
+
+The most important feature is the transition when the user generates a
+chart.
+
+The intended experience:
+
+1.  User enters birth data.
+2.  User clicks Generate Chart.
+3.  Existing astrology engine calculates the planetary positions.
+4.  Visualization receives the calculated positions.
+5.  Star field subtly brightens.
+6.  Zodiac wheel activates.
+7.  Planets appear or move into their calculated positions.
+8.  Relevant orbital lines illuminate.
+9.  Completed chart visualization settles into a calm state.
+10. Reading/chart UI appears or becomes prominent.
+
+Do not make this theatrical or slow. Aim for approximately a few seconds
+or less.
+
+DATA INTERFACE
+
+Create a clean visualization API.
+
+Conceptually:
+
+westernScene.updateChart({ sun: longitude, moon: longitude, mercury:
+longitude, venus: longitude, mars: longitude, jupiter: longitude,
+saturn: longitude, uranus: longitude, neptune: longitude, pluto:
+longitude, ascendant: longitude });
+
+Adapt this to the project’s actual language/framework.
+
+IMPORTANT: The visualization must NOT calculate planetary positions.
+
+It receives already-calculated values from the astrology engine.
+
+The visualization should not care whether the positions came from Swiss
+Ephemeris, another library, a server, or an API.
+
+Use a clean interface so the astrology engine and visual engine remain
+decoupled.
+
+PLANET POSITIONING
+
+Use ecliptic longitude or the most appropriate existing chart
+coordinate.
+
+Make sure the coordinate conversion is correct.
+
+Do not assume that a screen coordinate is equivalent to an astrology
+longitude.
+
+If necessary, create a small adapter:
+
+Astrology data ↓ WesternVisualizationAdapter ↓ Three.js coordinates
+
+CHART STATE
+
+Support at least:
+
+-   idle
+-   generating
+-   chart-revealed
+-   reading-active
+
+The visualization should change subtly between these states.
+
+PERFORMANCE
+
+Maintain all Phase 1 performance requirements.
+
+Additionally: - do not recreate the Three.js scene whenever chart data
+changes - update existing objects where possible - avoid unnecessary
+React re-renders - dispose of unused geometries/materials/textures -
+keep the render loop independent of application form state
+
+RESPONSIVE DESIGN
+
+On mobile: - reduce particle count - simplify constellation lines -
+reduce post-processing - reduce planetary detail - preserve the overall
+visual identity
+
+REDUCED MOTION
+
+Respect:
+
+prefers-reduced-motion
+
+If enabled: - remove or greatly reduce continuous rotation - remove
+shooting stars - reduce particle movement - retain static visual
+composition
+
+DELIVERABLE
+
+Implement the Western Astrology visual experience in the existing
+application.
+
+Do not break the existing chart-generation or reading functionality.
+
+After implementation: 1. Run/build the application. 2. Test the existing
+Western chart workflow. 3. Test the visualization with demo chart data
+if necessary. 4. Test actual calculated chart data. 5. Check
+desktop/mobile behavior. 6. Check for console errors and memory leaks.
+7. Explain which files were added/modified. 8. Explain the interface
+between the astrology engine and visualization engine.
+
+Do not implement the Vedic visualization yet.

@@ -30,3 +30,12 @@ dist-ssr
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Python voice worker
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Visual brainstorming companion
+.superpowers/

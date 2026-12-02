@@ -1,0 +1,195 @@
+ASTROLOGY APP — PHASE 3 BUILD THE VEDIC ASTROLOGY BACKGROUND: COSMIC
+MANDALA
+
+Phase 1 created the Cosmic Portal. Phase 2 created the Western Astrology
+Celestial Observatory.
+
+Now create the Vedic Astrology visual experience.
+
+IMPORTANT: This should NOT simply be the Western background recolored
+orange.
+
+The Vedic page must have its own distinct visual identity while sharing
+the common rendering infrastructure.
+
+The supplied concept image is a DESIGN REFERENCE ONLY. Do not use it as
+a static background.
+
+FIRST: inspect the current implementation.
+
+Determine: 1. What common visualization components already exist? 2.
+What can be reused from the Western implementation? 3. What Vedic
+astrology data does the application already calculate? 4. What format
+does the Vedic chart/Kundli data use? 5. Do not rewrite the existing
+Vedic astrology calculations.
+
+GOAL
+
+Create a “Cosmic Mandala” visual identity inspired by the visual
+language of Vedic astrology and Indian astronomical traditions, but
+rendered as a sophisticated futuristic digital experience.
+
+The result should feel: - ancient + futuristic - mystical - elegant -
+astronomical - intelligent - premium
+
+Avoid: - cartoonish Indian imagery - excessive religious imagery -
+stereotypical decorative elements - random Sanskrit text used only as
+decoration - overly ornate UI - clutter
+
+COLOR PALETTE
+
+Primary: - nearly black - midnight blue - antique gold - amber - subtle
+orange - restrained teal
+
+The gold should glow subtly rather than look like bright yellow.
+
+VISUAL ELEMENTS
+
+1.  Cosmic star field
+    -   gold/white stars
+    -   subtle movement
+    -   varying brightness
+2.  27 Nakshatra stars
+    -   represent the 27 Nakshatras as a deliberate radial star field
+    -   use actual Nakshatra positions/order where appropriate
+    -   make them visually identifiable
+    -   avoid randomly scattering 27 stars
+3.  Rashi wheel
+    -   12 Rashi positions
+    -   elegant radial geometry
+    -   subtle glow
+    -   restrained animation
+4.  Mandala
+    -   several concentric geometric rings
+    -   radial symmetry
+    -   subtle animated pulse/breathing
+    -   sophisticated line work
+5.  Graha visualization
+    -   Sun
+    -   Moon
+    -   Mars
+    -   Mercury
+    -   Jupiter
+    -   Venus
+    -   Saturn
+    -   Rahu
+    -   Ketu
+6.  Central visual
+    -   a subtle Om-inspired/cosmic central symbol
+    -   use tastefully
+    -   it should feel integrated into the mandala rather than pasted on
+        top
+7.  Atmospheric background
+    -   subtle nebula/cloud effects
+    -   gold/amber dust
+    -   deep blue atmosphere
+8.  Mouse interaction
+    -   subtle parallax
+    -   very gentle camera response
+
+APPLICATION UI
+
+Keep the actual form controls in HTML/CSS/React/etc.
+
+Typical controls:
+
+Date of Birth Time of Birth Birth Location
+
+[ GENERATE KUNDLI ]
+
+Do not render the input fields inside Three.js.
+
+Keep the input zone visually calm and readable.
+
+VEDIC GENERATION EXPERIENCE
+
+When the user generates a Kundli:
+
+1.  User enters birth data.
+2.  Existing Vedic astrology engine calculates the chart.
+3.  Visualization receives the calculated data.
+4.  Nakshatra field subtly activates.
+5.  Mandala begins a gentle animation.
+6.  Rashi wheel illuminates.
+7.  Graha positions appear/move into place.
+8.  Relevant planetary/radial lines become visible.
+9.  Visualization settles.
+10. Kundli/chart and reading UI becomes prominent.
+
+Keep the animation elegant and relatively quick.
+
+DATA INTERFACE
+
+Create a clean interface similar to:
+
+vedicScene.updateChart({ ascendant: …, sun: …, moon: …, mars: …,
+mercury: …, jupiter: …, venus: …, saturn: …, rahu: …, ketu: …,
+nakshatra: …, pada: … });
+
+Adapt the interface to the project’s actual data structures.
+
+IMPORTANT: The visualization does not calculate astrology.
+
+It receives calculated Vedic astrology data.
+
+If the existing engine uses sidereal longitude, preserve that.
+
+Do not accidentally convert Vedic positions to tropical positions.
+
+Do not introduce a second source of truth for planetary positions.
+
+VEDIC CHART COORDINATE ADAPTER
+
+Create an adapter if necessary:
+
+Vedic astrology engine ↓ VedicVisualizationAdapter ↓ Cosmic Mandala
+coordinates
+
+Keep all astronomical/astrological calculations outside the rendering
+layer.
+
+NORTH INDIAN KUNDLI
+
+If the application already generates a North Indian style Kundli, do not
+replace it.
+
+The visual background should complement the actual Kundli.
+
+If appropriate, create an animation in which the mandala visually
+transitions toward the geometry of the Kundli after generation.
+
+Do not attempt to replace a mathematically correct Kundli with
+decorative Three.js geometry.
+
+PERFORMANCE
+
+Reuse the common rendering engine from Phases 1 and 2.
+
+Do not create a second independent Three.js renderer if the architecture
+can support one shared renderer.
+
+Requirements: - device pixel ratio cap - mobile simplification - reduced
+particle count on mobile - reduced post-processing on mobile -
+pause/reduce animation when tab is hidden - support
+prefers-reduced-motion - avoid unnecessary React re-renders - dispose of
+unused resources
+
+REDUCED MOTION
+
+If prefers-reduced-motion is enabled: - remove continuous mandala
+rotation - minimize particle movement - remove shooting stars - use
+subtle state transitions only
+
+DELIVERABLE
+
+Implement the Vedic Astrology visual experience without breaking
+existing Vedic chart generation or readings.
+
+After implementation: 1. Build/run the application. 2. Test the existing
+Vedic workflow. 3. Test with demo data. 4. Test with real calculated
+chart data. 5. Check that sidereal/Vedic data is passed unchanged. 6.
+Check desktop/mobile behavior. 7. Check console errors and memory usage.
+8. Explain files added/modified. 9. Explain how the Vedic visualization
+reuses the common visualization infrastructure.
+
+Do not make unrelated changes.

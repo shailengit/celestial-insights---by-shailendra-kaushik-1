@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { generateHoroscope, generateCompatibility } from '@/services/ollamaService';
+import { generateHoroscope, generateCompatibility, generateSystemComparison } from '@/services/ollamaService';
+import { generateCombinedReading, CombinedStage } from '@/services/combinedReading';
 import { HoroscopeData, CompatibilityData, LocationInput } from '@/types';
 import { HoroscopeDisplay } from '@/components/HoroscopeDisplay';
 import { CompatibilityDisplay } from '@/components/CompatibilityDisplay';
+import { SystemComparisonDisplay } from '@/components/SystemComparisonDisplay';
 import { Chatbot } from '@/components/Chatbot';
+import { ReportExport } from '@/services/ReportExport';
 import { AdminDashboard } from '@/components/AdminDashboard';
-import { LandingPage } from '@/components/LandingPage';
+import { lazy, Suspense } from 'react';
+import type { ObservatoryHandle } from '@/visualization/western/WesternObservatory';
+const WesternObservatory = lazy(() => import('@/visualization/western/WesternObservatory').then(m => ({ default: m.WesternObservatory })));
+const LandingPage = lazy(() => import('@/components/LandingPage').then(m => ({ default: m.LandingPage })));
 import { UpgradeModal } from '@/components/UpgradeModal';
 import { InterviewStep } from '@/components/InterviewStep';
 import { TIMEZONES } from '@/components/timezones';
@@ -18,10 +24,29 @@ import { Info, Download as DownloadIcon } from 'lucide-react';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 
 // Import Types
-import { SavedProfile, AstrologySystem, InterviewAnswer } from '@/types';
+import { SavedProfile, AstrologySystem, InterviewAnswer, ChatMessage, CombinedReading } from '@/types';
 
 import { storageService } from '@/services/storageService';
 import { migrateIndexedDBProfiles } from '@/services/migrationService';
+
+// --- Western Observatory adapter -------------------------------------------
+// Maps astrology planetary positions into ecliptic longitudes (0-360) for
+// the visualization. The visual engine stays decoupled: it only receives
+// numbers, never computes astrology itself.
+const ZODIAC_SIGN_INDEX: Record<string, number> = {
+  'Aries':0,'Taurus':1,'Gemini':2,'Cancer':3,'Leo':4,'Virgo':5,
+  'Libra':6,'Scorpio':7,'Sagittarius':8,'Capricorn':9,'Aquarius':10,'Pisces':11,
+};
+function planetLongitudes(positions: { planet: string; sign: string; degrees: string }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const p of positions) {
+    const signIdx = ZODIAC_SIGN_INDEX[p.sign];
+    if (signIdx === undefined) continue;
+    const degPart = p.degrees ? parseFloat(p.degrees.split(/[:°]/)[0]) || 0 : 0;
+    out[p.planet] = (signIdx * 30 + degPart + 360) % 360;
+  }
+  return out;
+}
 
 // Constants for options
 const relationshipOptions = [
@@ -45,7 +70,15 @@ const App: React.FC = () => {
   const [astrologySystem, setAstrologySystem] = useState<AstrologySystem>('Western');
   const [horoscope, setHoroscope] = useState<HoroscopeData | null>(null);
   const [compatibilityResult, setCompatibilityResult] = useState<CompatibilityData | null>(null);
-  const [mode, setMode] = useState<'single' | 'compatibility'>('single');
+  const [mode, setMode] = useState<'single' | 'compatibility' | 'compare'>('single');
+
+  // Combined Western + Vedic mode
+  const [combined, setCombined] = useState<CombinedReading | null>(null);
+  const [compareStage, setCompareStage] = useState<CombinedStage | null>(null);
+
+  // Consultation transcript for the current reading, mirrored up from Chatbot
+  // so the Save button can write it to the report and text files.
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   // Life Context State (Person 1)
   const [relStatus, setRelStatus] = useState(relStatusOptions[0]);
@@ -62,6 +95,7 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
+  const observatoryRef = useRef<ObservatoryHandle>(null);
 
   // Relationship Context State
   const [relationshipA, setRelationshipA] = useState('Partner');
@@ -383,6 +417,9 @@ const App: React.FC = () => {
     setError(null);
     setHoroscope(null);
     setCompatibilityResult(null);
+    setCombined(null);
+    setCompareStage(null);
+    setChatMessages([]);
 
     try {
       const getLocInput = (type: 'location' | 'latlon', loc: string, lat: string, lon: string): LocationInput => {
@@ -404,9 +441,38 @@ const App: React.FC = () => {
         customGoal: customGoal.trim() || undefined
       };
 
-      if (mode === 'single') {
+      if (mode === 'compare') {
+        const reading = await generateCombinedReading(
+          {
+            generateHoroscope: ({ system, name: pName, date: pDate, time: pTime, location, lifeContext, interview, timezone: tz }) =>
+              generateHoroscope(pName, pDate, pTime, location, system, lifeContext, interview, tz),
+            compare: generateSystemComparison,
+            onStage: setCompareStage,
+          },
+          {
+            name,
+            date,
+            time,
+            location: loc1,
+            lifeContext: lifeContext1,
+            interview: interview1 || undefined,
+            timezone,
+          }
+        );
+
+        setCombined(reading);
+        await saveProfile(reading.western, lifeContext1, interview1 || undefined, timezone);
+        await saveProfile(reading.vedic, lifeContext1, interview1 || undefined, timezone);
+      } else if (mode === 'single') {
         const data = await generateHoroscope(name, date, time, loc1, astrologySystem, lifeContext1, interview1 || undefined, timezone);
         setHoroscope(data);
+        // Reveal the Western Observatory into the calculated planetary positions
+        if (astrologySystem === 'Western' && data.planetaryPositions) {
+          observatoryRef.current?.setState('generating');
+          requestAnimationFrame(() => {
+            observatoryRef.current?.updateChart(planetLongitudes(data.planetaryPositions));
+          });
+        }
         await saveProfile(data, lifeContext1, interview1 || undefined, timezone);
       } else {
         const loc2 = getLocInput(inputType2, location2, latitude2, longitude2);
@@ -441,6 +507,7 @@ const App: React.FC = () => {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
       setIsLoading(false);
+      setCompareStage(null);
     }
   };
 
@@ -567,6 +634,25 @@ const App: React.FC = () => {
     window.print();
   };
 
+  // --- SAVE REPORT (HTML + Q&A text) ---
+  // One click writes both files: a self-contained HTML rendering of the
+  // reading (including the consultation) and a plain-text transcript.
+  const handleSaveReport = async () => {
+    if (!requirePro('Report Export')) return;
+    setError(null);
+    try {
+      if (combined) {
+        await ReportExport.combined(combined, chatMessages);
+      } else if (horoscope) {
+        await ReportExport.horoscope(horoscope, chatMessages);
+      } else if (compatibilityResult) {
+        await ReportExport.compatibility(compatibilityResult, chatMessages);
+      }
+    } catch (e) {
+      console.error('Report export failed:', e);
+      setError(e instanceof Error ? e.message : 'Failed to save the report.');
+    }
+  };
 
   const isVedic = astrologySystem === 'Vedic';
 
@@ -902,7 +988,20 @@ const App: React.FC = () => {
   };
 
   if (showLanding) {
-    return <LandingPage onEnter={() => setShowLanding(false)} />;
+    return (
+      <Suspense fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#070b1f] text-slate-300 font-display tracking-widest text-sm uppercase">
+          <span className="animate-pulse">Entering the portal…</span>
+        </div>
+      }>
+        <LandingPage
+          onEnter={(system) => {
+            if (system) setAstrologySystem(system);
+            setShowLanding(false);
+          }}
+        />
+      </Suspense>
+    );
   }
 
   return (
@@ -945,7 +1044,17 @@ const App: React.FC = () => {
       `}</style>
 
       <div className="no-print"><StarryBackground /></div>
-      <div className={`min-h-screen ${theme.text} font-sans flex flex-col items-center justify-center p-4 transition-colors duration-500 ${theme.bg}`}>
+
+      {/* Celestial Observatory — Western Astrology background (3D, Western only) */}
+      {!isVedic && (
+        <div className="no-print" style={{ position: 'fixed', inset: 0, zIndex: 0, pointerEvents: 'none' }} aria-hidden="true">
+          <Suspense fallback={null}>
+            <WesternObservatory ref={observatoryRef} />
+          </Suspense>
+        </div>
+      )}
+
+      <div className={`relative z-10 min-h-screen ${theme.text} font-sans flex flex-col items-center justify-center p-4 transition-colors duration-500 ${theme.bg}`}>
         <main className="w-full max-w-4xl mx-auto flex flex-col items-center">
           <header className="text-center mb-10 w-full no-print">
             <div className="flex flex-col items-center gap-3 mb-3">
@@ -981,7 +1090,13 @@ const App: React.FC = () => {
             <div className="flex justify-center mt-6">
               <div className={`flex p-1 rounded-full glass ${theme.panelBorder}`}>
                 <button
-                  onClick={() => { setMode('single'); setCompatibilityResult(null); setHoroscope(null); }}
+                  onClick={() => {
+                    setMode('single');
+                    setCompatibilityResult(null);
+                    setHoroscope(null);
+                    setCombined(null);
+                    setChatMessages([]);
+                  }}
                   className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${mode === 'single'
                     ? `${theme.btnActive} shadow-lg`
                     : `${theme.btnInactive}`
@@ -992,7 +1107,11 @@ const App: React.FC = () => {
                 <button
                   onClick={() => {
                     if (!requirePro('Compatibility Match')) return;
-                    setMode('compatibility'); setCompatibilityResult(null); setHoroscope(null);
+                    setMode('compatibility');
+                    setCompatibilityResult(null);
+                    setHoroscope(null);
+                    setCombined(null);
+                    setChatMessages([]);
                   }}
                   className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${mode === 'compatibility'
                     ? `${theme.btnActive} shadow-lg`
@@ -1000,6 +1119,22 @@ const App: React.FC = () => {
                     }`}
                 >
                   Compatibility Match
+                </button>
+                <button
+                  onClick={() => {
+                    if (!requirePro('Compare Systems')) return;
+                    setMode('compare');
+                    setCompatibilityResult(null);
+                    setHoroscope(null);
+                    setCombined(null);
+                    setChatMessages([]);
+                  }}
+                  className={`px-6 py-2 rounded-full text-sm font-semibold transition-all ${mode === 'compare'
+                    ? `${theme.btnActive} shadow-lg`
+                    : `${theme.btnInactive}`
+                    }`}
+                >
+                  Compare Systems
                 </button>
               </div>
             </div>
@@ -1012,31 +1147,33 @@ const App: React.FC = () => {
           ) : (
             <>
               <div className={`w-full ${mode === 'compatibility' ? 'max-w-4xl' : 'max-w-3xl'} ${theme.panelBg} ${theme.panelBorder} border rounded-2xl shadow-2xl p-6 md:p-8 mb-8 transition-all duration-500 no-print`}>
-                <div className="flex justify-center mb-6">
-                  <div className={`p-1 rounded-lg flex space-x-1 glass ${theme.panelBorder}`}>
-                    <button
-                      onClick={() => setAstrologySystem('Western')}
-                      className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Western'
-                        ? 'bg-indigo-500 text-white shadow-md'
-                        : `${theme.btnInactive} hover:bg-white/[0.05]`
-                        }`}
-                    >
-                      Western
-                    </button>
-                    <button
-                      onClick={() => setAstrologySystem('Vedic')}
-                      className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Vedic'
-                        ? 'bg-amber-500 text-white shadow-md'
-                        : `${theme.btnInactive} hover:bg-white/[0.05]`
-                        }`}
-                    >
-                      Vedic
-                    </button>
+                {mode !== 'compare' && (
+                  <div className="flex justify-center mb-6">
+                    <div className={`p-1 rounded-lg flex space-x-1 glass ${theme.panelBorder}`}>
+                      <button
+                        onClick={() => setAstrologySystem('Western')}
+                        className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Western'
+                          ? 'bg-indigo-500 text-white shadow-md'
+                          : `${theme.btnInactive} hover:bg-white/[0.05]`
+                          }`}
+                      >
+                        Western
+                      </button>
+                      <button
+                        onClick={() => setAstrologySystem('Vedic')}
+                        className={`px-4 py-2 text-sm font-semibold rounded-md transition-all duration-300 ${astrologySystem === 'Vedic'
+                          ? 'bg-amber-500 text-white shadow-md'
+                          : `${theme.btnInactive} hover:bg-white/[0.05]`
+                          }`}
+                      >
+                        Vedic
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
-                  {mode === 'single' ? (
+                  {mode !== 'compatibility' ? (
                     <>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-4">
@@ -1217,7 +1354,9 @@ const App: React.FC = () => {
                           disabled={isLoading}
                           className="sm:col-span-2 flex items-center justify-center gap-2 font-semibold py-3.5 px-6 rounded-xl transition-all transform active:scale-95 shadow-lg disabled:cursor-not-allowed ${theme.btnPrimary} ${theme.glow}"
                         >
-                          {isLoading ? 'Consulting the Stars...' : 'Generate Chart'}
+                          {isLoading
+                            ? (mode === 'compare' ? 'Consulting both systems...' : 'Consulting the Stars...')
+                            : (mode === 'compare' ? 'Compare Systems' : 'Generate Chart')}
                           {!isLoading && <SparklesIcon className="w-5 h-5" />}
                         </button>
                       </div>
@@ -1340,31 +1479,75 @@ const App: React.FC = () => {
                 </form>
               </div>
 
-              <div className="w-full md:max-w-3xl">
-                {isLoading && <LoadingSpinner />}
+              <div className={`w-full ${mode === 'compare' ? 'md:max-w-5xl' : 'md:max-w-3xl'}`}>
+                {isLoading && (
+                  <div className="flex flex-col items-center gap-2">
+                    <LoadingSpinner />
+                    {mode === 'compare' && compareStage && (
+                      <p className="text-sm text-violet-200">
+                        {compareStage === 'western' && 'Generating Western reading (1 of 3)…'}
+                        {compareStage === 'vedic' && 'Generating Vedic reading (2 of 3)…'}
+                        {compareStage === 'comparing' && 'Comparing the two readings (3 of 3)…'}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {error && <div className="text-center text-red-300 bg-red-500/10 border border-red-500/30 p-4 rounded-xl">{error}</div>}
+
+                {combined && !isLoading && (
+                  <nav className="sticky top-3 z-20 mb-6 flex justify-center no-print" aria-label="Combined report sections">
+                    <div className="glass-strong border border-violet-500/25 rounded-full px-2 py-1 flex gap-1 shadow-lg">
+                      <a href="#compare-western" className="px-4 py-1.5 rounded-full text-sm font-semibold text-indigo-200 hover:bg-white/[0.08] transition-colors">Western</a>
+                      <a href="#compare-vedic" className="px-4 py-1.5 rounded-full text-sm font-semibold text-amber-200 hover:bg-white/[0.08] transition-colors">Vedic</a>
+                      <a href="#compare-comparison" className="px-4 py-1.5 rounded-full text-sm font-semibold text-violet-200 hover:bg-white/[0.08] transition-colors">Comparison</a>
+                    </div>
+                  </nav>
+                )}
 
                 <div ref={reportRef}>
                   {horoscope && <HoroscopeDisplay horoscopeData={horoscope} />}
                   {compatibilityResult && <CompatibilityDisplay data={compatibilityResult} isVedic={isVedic} />}
+                  {combined && (
+                    <>
+                      <div id="compare-western" className="scroll-mt-24">
+                        <HoroscopeDisplay horoscopeData={combined.western} chartIdPrefix="western-" />
+                      </div>
+                      <div id="compare-vedic" className="mt-10 scroll-mt-24">
+                        <HoroscopeDisplay horoscopeData={combined.vedic} chartIdPrefix="vedic-" />
+                      </div>
+                      <div id="compare-comparison" className="mt-10 scroll-mt-24">
+                        <SystemComparisonDisplay comparison={combined.comparison} />
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                {horoscope && !isLoading && (
-                  <div className="mt-8 text-center no-print">
+                {(horoscope || compatibilityResult || combined) && !isLoading && (
+                  <div className="mt-8 flex flex-wrap items-center justify-center gap-3 no-print">
+                    {horoscope && (
+                      <button
+                        onClick={handlePrint}
+                        className={`inline-flex items-center justify-center gap-2 font-semibold py-2.5 px-6 rounded-full transition-all transform active:scale-95 shadow-lg ${theme.btnPrimary} ${theme.glow}`}
+                      >
+                        <DownloadIcon className="w-5 h-5" />
+                        Print / Save as PDF
+                      </button>
+                    )}
                     <button
-                      onClick={handlePrint}
+                      onClick={handleSaveReport}
                       className={`inline-flex items-center justify-center gap-2 font-semibold py-2.5 px-6 rounded-full transition-all transform active:scale-95 shadow-lg ${theme.btnPrimary} ${theme.glow}`}
+                      title="Saves the HTML report and the Q&A transcript"
                     >
                       <DownloadIcon className="w-5 h-5" />
-                      Print / Save as PDF
+                      Save Report (HTML + Q&A)
                     </button>
                   </div>
                 )}
 
-                {(horoscope || compatibilityResult) && !isLoading && (
+                {(horoscope || compatibilityResult || combined) && !isLoading && (
                   <div className="mt-8 w-full chatbot-container no-print">
                     {isPro ? (
-                      <Chatbot context={horoscope || compatibilityResult!} isVedic={isVedic} />
+                      <Chatbot context={combined || horoscope || compatibilityResult!} isVedic={isVedic} onMessagesChange={setChatMessages} />
                     ) : (
                       <div className="glass-strong rounded-2xl border border-amber-400/20 p-6 text-center">
                         <p className="font-serif text-lg text-white mb-2">Ask the AI Astrologer</p>

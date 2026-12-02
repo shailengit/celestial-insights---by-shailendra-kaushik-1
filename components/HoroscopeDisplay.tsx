@@ -11,6 +11,11 @@ import { WesternChart } from './WesternChart';
 
 interface HoroscopeDisplayProps {
     horoscopeData: HoroscopeData;
+    /**
+     * Prefix for the chart element ids. Combined mode renders two readings at
+     * once, so each instance needs its own ids for report capture.
+     */
+    chartIdPrefix?: string;
 }
 
 const InfoCard: React.FC<{
@@ -42,7 +47,7 @@ const ForecastItem: React.FC<{ title: string; content: string; isVedic: boolean;
 );
 
 
-export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeData }) => {
+export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeData, chartIdPrefix = '' }) => {
     const {
         name,
         location,
@@ -146,7 +151,7 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                         <h3 className={`text-xl font-semibold ${isVedic ? theme.subHeadingVedic : theme.subHeading} mb-4`}>
                             {isVedic ? 'Birth Chart (Rashi D-1)' : 'Birth Chart (Western Wheel)'}
                         </h3>
-                        <div id="chart-main-visual" className={`rounded-lg overflow-hidden shadow-sm flex justify-center ${isVedic ? 'border border-amber-200' : ''}`}>
+                        <div id={`${chartIdPrefix}chart-main-visual`} className={`rounded-lg overflow-hidden shadow-sm flex justify-center ${isVedic ? 'border border-amber-200' : ''}`}>
                             {isVedic ? (
                                 <NorthIndianChart title="D-1 Rashi Chakra" ascendantSign={ascendantSign} planetaryPositions={planetaryPositions} />
                             ) : (
@@ -161,7 +166,7 @@ export const HoroscopeDisplay: React.FC<HoroscopeDisplayProps> = ({ horoscopeDat
                             <h3 className={`text-xl font-semibold ${theme.subHeadingVedic} mb-4`}>
                                 Navamsa Chart (D-9)
                             </h3>
-                            <div id="chart-d9-visual" className="rounded-lg overflow-hidden shadow-sm flex justify-center border border-amber-200">
+                            <div id={`${chartIdPrefix}chart-d9-visual`} className="rounded-lg overflow-hidden shadow-sm flex justify-center border border-amber-200">
                                 <NorthIndianChart
                                     title="D-9 Navamsa (Strength & Marriage)"
                                     planetaryPositions={d9Chart}

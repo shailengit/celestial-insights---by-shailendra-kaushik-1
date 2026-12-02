@@ -1,0 +1,17 @@
+[Unit]
+Description=Celestial Insights voice agent (LiveKit Cloud + Gemini Live)
+After=network-online.target celestial.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__APP_USER__
+Group=__APP_USER__
+WorkingDirectory=__APP_DIR__/voice
+EnvironmentFile=__APP_DIR__/.env.local
+ExecStart=__APP_DIR__/voice/.venv/bin/python agent.py start
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

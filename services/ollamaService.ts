@@ -5,7 +5,14 @@ import {
     LocationInput,
     AstrologySystem,
     InterviewAnswer,
+    SystemComparison,
+    CombinedReading,
 } from "../types";
+import {
+    buildComparisonPrompt,
+    buildCombinedChatContext,
+    normalizeSystemComparison,
+} from "./systemComparison";
 import { computeBirthUtc as sharedComputeBirthUtc } from "../server/birthTime.js";
 
 // ---------------------------------------------------------------------------
@@ -770,6 +777,37 @@ Return ONLY a valid JSON object (no markdown, no code fences) with EXACTLY:
 };
 
 // ---------------------------------------------------------------------------
+// Western vs Vedic comparison
+// ---------------------------------------------------------------------------
+export const generateSystemComparison = async (
+    western: HoroscopeData,
+    vedic: HoroscopeData
+): Promise<SystemComparison> => {
+    const { systemInstruction, userPrompt } = buildComparisonPrompt(western, vedic);
+    let lastErr: unknown;
+
+    for (let i = 0; i < 2; i++) {
+        try {
+            const content = await callOllamaWithRetry(
+                [
+                    { role: 'system', content: systemInstruction },
+                    { role: 'user', content: userPrompt },
+                ],
+                { temperature: 0.2, json: true },
+                5
+            );
+            return normalizeSystemComparison(JSON.parse(cleanJsonText(content)));
+        } catch (err) {
+            lastErr = err;
+            console.warn('System comparison attempt failed (' + (i + 1) + '):', (err as Error)?.message || err);
+        }
+    }
+
+    console.error('System comparison failed:', lastErr);
+    throw new Error('Failed to compare the Western and Vedic readings. Please try again.');
+};
+
+// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 export class OllamaChat {
@@ -812,5 +850,22 @@ export const createAstrologyChat = (context: HoroscopeData | CompatibilityData):
     return new OllamaChat(systemInstruction, [
         { role: 'user', content: contextSummary },
         { role: 'assistant', content: isCompatibility ? 'I have analyzed the compatibility match.' : 'I have studied the chart.' },
+    ]);
+};
+
+/**
+ * Chat for combined mode: the astrologer can see both readings and the
+ * comparison, so it can answer from one combined picture.
+ */
+export const createCombinedAstrologyChat = (reading: CombinedReading): OllamaChat => {
+    const { systemInstruction, contextSummary } = buildCombinedChatContext(
+        reading.western,
+        reading.vedic,
+        reading.comparison
+    );
+
+    return new OllamaChat(systemInstruction, [
+        { role: 'user', content: contextSummary },
+        { role: 'assistant', content: 'I have studied both readings and their comparison.' },
     ]);
 };

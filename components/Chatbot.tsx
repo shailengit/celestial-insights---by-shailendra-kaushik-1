@@ -1,79 +1,210 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { createAstrologyChat, OllamaChat } from '../services/ollamaService';
-import { HoroscopeData, CompatibilityData } from '../types';
+import { createAstrologyChat, createCombinedAstrologyChat, OllamaChat } from '../services/ollamaService';
+import { HoroscopeData, CompatibilityData, CombinedReading, ChatMessage } from '../types';
 import { SendIcon } from './icons/SendIcon';
+import { VoiceSession } from './voice/VoiceSession';
+import {
+  MAX_CHAT_ENTRIES,
+  createChatEntry,
+  mergeConversation,
+  mergeVoiceRows,
+  type ChatEntry,
+  type VoiceTranscriptRow,
+} from './voice/chatTranscript';
+import { describeVoiceError } from './voice/voiceStatus';
 
 interface ChatbotProps {
-  context: HoroscopeData | CompatibilityData;
+  context: HoroscopeData | CompatibilityData | CombinedReading;
   isVedic: boolean;
+  /**
+   * Mirrors the rendered conversation (typed turns plus voice transcriptions)
+   * into the parent, so a saved report can include it. Pass a stable setter.
+   */
+  onMessagesChange?: (messages: ChatMessage[]) => void;
 }
 
-interface Message {
-  author: 'user' | 'ai' | 'error';
-  text: string;
-}
+export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic, onMessagesChange }) => {
+  const isCombined = 'western' in context;
+  const isCompatibility = !isCombined && 'overallScore' in context;
+  const name = isCombined
+    ? context.western.name
+    : isCompatibility
+      ? (context as CompatibilityData).person1.name
+      : (context as HoroscopeData).name;
+  const greetingText = isCombined
+    ? `Hello ${name}! I have both your Western and Vedic readings and the comparison. What would you like to know?`
+    : `Hello ${name}! I'm here to discuss the ${isCompatibility ? 'compatibility match' : 'celestial chart'}. What would you like to know?`;
 
-export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
-  const isCompatibility = 'overallScore' in context;
-  const name = isCompatibility ? (context as CompatibilityData).person1.name : (context as HoroscopeData).name;
-
-  const [messages, setMessages] = useState<Message[]>([
-    { author: 'ai', text: `Hello ${name}! I'm here to discuss the ${isCompatibility ? 'compatibility match' : 'celestial chart'}. What would you like to know?` }
+  // Base conversation: greeting, Ollama turns, and typed turns sent to LiveKit.
+  // Speech and agent output transcriptions are merged in below without being
+  // written into this state, so a partial update never creates a duplicate.
+  const [entries, setEntries] = useState<ChatEntry[]>(() => [
+    createChatEntry('ai', greetingText, 'system'),
   ]);
+  const [voiceRows, setVoiceRows] = useState<VoiceTranscriptRow[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isVoiceSending, setIsVoiceSending] = useState(false);
+
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceConnected, setVoiceConnected] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Use a ref to persist the chat session across renders without triggering re-renders
+  // Use a ref to persist the Ollama chat session across renders without
+  // triggering re-renders. It remains the offline fallback: it is only used
+  // while the voice room is disconnected.
   const chatSessionRef = useRef<OllamaChat | null>(null);
+  const voiceSenderRef = useRef<((text: string) => Promise<void>) | null>(null);
 
-  // Initialize chat session when context changes
+  // Initialise the Ollama session and reset every session-only piece of state
+  // when the report changes.
   useEffect(() => {
     try {
-      chatSessionRef.current = createAstrologyChat(context);
-      // Reset messages for new context
-      setMessages([
-        { author: 'ai', text: `Hello ${name}! I'm here to discuss the ${isCompatibility ? 'compatibility match' : 'celestial chart'}. What would you like to know?` }
-      ]);
+      chatSessionRef.current = 'western' in context
+        ? createCombinedAstrologyChat(context)
+        : createAstrologyChat(context);
+      setEntries([createChatEntry('ai', greetingText, 'system')]);
     } catch (error) {
-      console.error("Failed to initialize chat:", error);
-      setMessages([
-        { author: 'error', text: "I'm having trouble connecting to the stars right now. Please refresh the page." }
+      console.error('Failed to initialize chat:', error);
+      setEntries([
+        createChatEntry(
+          'error',
+          "I'm having trouble connecting to the stars right now. Please refresh the page.",
+          'system'
+        ),
       ]);
     }
+
+    setVoiceRows([]);
+    setVoiceActive(false);
+    setVoiceConnected(false);
+    setIsVoiceSending(false);
+    voiceSenderRef.current = null;
   }, [context]);
 
+  const appendEntry = useCallback(
+    (author: ChatEntry['author'], text: string, origin: ChatEntry['origin']) => {
+      setEntries((previous) => {
+        const next = [...previous, createChatEntry(author, text, origin)];
+        return next.slice(-MAX_CHAT_ENTRIES);
+      });
+    },
+    []
+  );
+
+  const handleVoiceConnectedChange = useCallback((connected: boolean) => {
+    setVoiceConnected(connected);
+  }, []);
+
+  const handleVoiceSenderChange = useCallback(
+    (sender: ((text: string) => Promise<void>) | null) => {
+      voiceSenderRef.current = sender;
+    },
+    []
+  );
+
+  const handleVoiceRows = useCallback((rows: VoiceTranscriptRow[]) => {
+    setVoiceRows((previous) => mergeVoiceRows(previous, rows));
+  }, []);
+
+  const handleVoiceEnded = useCallback(() => {
+    voiceSenderRef.current = null;
+    setVoiceConnected(false);
+    setVoiceActive(false);
+    setIsVoiceSending(false);
+  }, []);
+
+  // One rendered conversation: base turns plus speech/agent transcriptions.
+  const visibleMessages = useMemo(
+    () => mergeConversation(entries, voiceRows),
+    [entries, voiceRows]
+  );
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  useEffect(scrollToBottom, [messages]);
+  // Keyed on visibleMessages rather than base entries: a partial transcription
+  // updates in place, so the row count can stay the same while its text grows.
+  useEffect(scrollToBottom, [visibleMessages]);
+
+  // Mirror exactly what is on screen upward for the saved report. Reading from
+  // the merged list means spoken turns are included, not only typed ones.
+  useEffect(() => {
+    onMessagesChange?.(
+      visibleMessages.map(({ author, text, timestamp }) => ({ author, text, timestamp }))
+    );
+  }, [visibleMessages, onMessagesChange]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const userMessage = inputValue.trim();
-    if (!userMessage || isLoading) return;
+    if (!userMessage || isLoading || isVoiceSending) return;
 
-    if (!chatSessionRef.current) {
-      setMessages(prev => [...prev, { author: 'error', text: "Chat session not initialized. Please try refreshing." }]);
+    // While the LiveKit room is connected, typed and spoken turns share the
+    // same agent. The local sender does not receive its own text stream back,
+    // so the typed turn is appended locally. If a deployment does echo it back,
+    // mergeConversation drops the duplicate transcription.
+    if (voiceConnected) {
+      const sender = voiceSenderRef.current;
+      if (!sender) {
+        appendEntry(
+          'error',
+          'The voice session is still getting ready for typed questions. Wait a moment, then send again.',
+          'system'
+        );
+        return;
+      }
+
+      appendEntry('user', userMessage, 'live-typed');
+      setInputValue('');
+      setIsVoiceSending(true);
+
+      try {
+        await sender(userMessage);
+      } catch (err) {
+        appendEntry(
+          'error',
+          describeVoiceError(
+            err,
+            'The message could not be sent to the astrologer. Wait a moment and try again.'
+          ),
+          'system'
+        );
+      } finally {
+        setIsVoiceSending(false);
+      }
       return;
     }
 
-    setMessages(prev => [...prev, { author: 'user', text: userMessage }]);
+    // Disconnected (or still connecting): keep the original Ollama text path.
+    if (!chatSessionRef.current) {
+      appendEntry(
+        'error',
+        'Chat session not initialized. Please try refreshing.',
+        'system'
+      );
+      return;
+    }
+
+    appendEntry('user', userMessage, 'ollama');
     setInputValue('');
     setIsLoading(true);
 
     try {
       const response = await chatSessionRef.current.sendMessage({ message: userMessage });
-      const aiResponse = response.text || "I see something in your chart, but the words escape me.";
-      setMessages(prev => [...prev, { author: 'ai', text: aiResponse }]);
+      const aiResponse = response.text || 'I see something in your chart, but the words escape me.';
+      appendEntry('ai', aiResponse, 'ollama');
     } catch (err) {
-      console.error("Chat error:", err);
-      const errorMessage = 'The celestial connection was interrupted. Please try asking again.';
-      setMessages(prev => [...prev, { author: 'error', text: errorMessage }]);
+      console.error('Chat error:', err);
+      appendEntry(
+        'error',
+        'The celestial connection was interrupted. Please try asking again.',
+        'system'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -90,6 +221,9 @@ export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
     userBubble: isVedic ? 'bg-gradient-to-br from-amber-600 to-orange-600 text-white' : 'bg-gradient-to-br from-indigo-600 to-fuchsia-600 text-white',
     aiBubble: isVedic ? 'bg-amber-500/10 text-amber-100 border border-amber-500/20' : 'bg-white/[0.06] text-slate-200 border border-white/10',
     errorBubble: 'bg-red-500/10 text-red-300 border border-red-500/30',
+    voiceStart: isVedic
+      ? 'border border-amber-500/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 focus:ring-amber-500'
+      : 'border border-indigo-500/40 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25 focus:ring-indigo-500',
   };
 
   return (
@@ -124,11 +258,52 @@ export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
         <h3 className={`text-xl font-bold text-center text-transparent bg-clip-text bg-gradient-to-r ${theme.headerGradient} mb-4`}>
           Consult the Cosmos
         </h3>
-        <div className="h-64 overflow-y-auto pr-2 space-y-4 mb-4">
-          {messages.map((msg, index) => (
-            <div key={index} className={`flex ${msg.author === 'user' ? 'justify-end' : 'justify-start'}`}>
+
+        {isCombined && (
+          <p className="mb-4 text-xs leading-relaxed text-slate-400">
+            Voice conversation is available in Single Analysis and Compatibility Match. In Compare
+            Systems the astrologer answers by text from both readings and their comparison.
+          </p>
+        )}
+
+        {!isCombined && (
+          <div className="mb-4">
+            {voiceActive ? (
+              <VoiceSession
+                context={context}
+                isVedic={isVedic}
+                onConnectedChange={handleVoiceConnectedChange}
+                onSendTextReady={handleVoiceSenderChange}
+                onVoiceRows={handleVoiceRows}
+                onEnded={handleVoiceEnded}
+              />
+            ) : (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={() => setVoiceActive(true)}
+                  aria-describedby="voice-off-status"
+                  className={`rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 ${theme.voiceStart}`}
+                >
+                  Start voice conversation
+                </button>
+                <p id="voice-off-status" role="status" className="text-xs leading-relaxed text-slate-400">
+                  Voice is off. Typed messages use the text reading and work without a microphone.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div
+          role="log"
+          aria-label="Conversation"
+          className="h-64 overflow-y-auto pr-2 space-y-4 mb-4"
+        >
+          {visibleMessages.map((msg) => (
+            <div key={msg.id} className={`flex ${msg.author === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
-                className={`max-w-[80%] rounded-lg px-4 py-2 text-sm ${msg.author === 'user' ? theme.userBubble :
+                className={`max-w-[80%] min-w-0 rounded-lg px-4 py-2 text-sm ${msg.author === 'user' ? theme.userBubble :
                   msg.author === 'ai' ? `${theme.aiBubble} chatbot-content` :
                     theme.errorBubble
                   }`}
@@ -163,12 +338,12 @@ export const Chatbot: React.FC<ChatbotProps> = ({ context, isVedic }) => {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder="Ask about career, love, or future events..."
-            className={`flex-grow ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 ${theme.focusRing} transition`}
+            className={`flex-grow min-w-0 ${theme.inputBg} ${theme.inputBorder} border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 ${theme.focusRing} transition`}
             disabled={isLoading}
           />
           <button
             type="submit"
-            disabled={isLoading || !inputValue}
+            disabled={isLoading || isVoiceSending || !inputValue.trim()}
             className={`p-2 rounded-md text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${theme.buttonColor}`}
             aria-label="Send message"
           >

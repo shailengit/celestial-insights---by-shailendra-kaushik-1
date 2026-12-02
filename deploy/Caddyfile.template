@@ -1,0 +1,9 @@
+__DOMAIN__ {
+	basic_auth {
+		__AUTH_USER__ __AUTH_HASH__
+	}
+
+	encode gzip
+
+	reverse_proxy 127.0.0.1:3001
+}

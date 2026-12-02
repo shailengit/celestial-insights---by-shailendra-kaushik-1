@@ -1,0 +1,163 @@
+ASTROLOGY APP — PHASE 1 BUILD THE LANDING PAGE: COSMIC PORTAL
+
+You are working on my existing astrology web application. I want to
+introduce a premium, futuristic, mystical visual system for the
+application.
+
+I have supplied a concept image as a visual reference. IMPORTANT: treat
+the image as a DESIGN REFERENCE ONLY. Do not simply use the image as a
+static background.
+
+Your task in this phase is ONLY to build the animated Landing Page
+background/experience. Do not yet implement the Western or Vedic
+backgrounds.
+
+FIRST: inspect the existing project.
+
+Before changing code: 1. Identify the frontend framework and build
+system. 2. Identify the current landing-page component(s). 3. Identify
+how routing/navigation is implemented. 4. Identify existing styling
+conventions and reusable components. 5. Identify whether Three.js,
+WebGL, React Three Fiber, or another visualization library is already
+installed. 6. Do not rewrite or disturb existing astrology calculations
+or unrelated application functionality.
+
+GOAL
+
+Create a spectacular but elegant “Cosmic Portal” landing-page experience
+inspired by the supplied concept image.
+
+The visual should feel: - premium - cinematic - futuristic - mystical -
+sophisticated - immersive - responsive - elegant rather than cheesy
+
+Avoid: - cartoon planets - generic stock-space imagery - flashing
+effects - excessive animation - clutter - giant distracting text
+rendered inside the 3D scene
+
+TECHNICAL DIRECTION
+
+Prefer Three.js/WebGL if it fits the existing application.
+
+Build the background as reusable layers/components rather than one giant
+component.
+
+Suggested conceptual structure:
+
+visualization/ core/ CosmicScene StarField ParticleSystem Nebula
+CameraController PostProcessing
+
+    landing/
+        CosmicPortal
+
+Use normal HTML/CSS/React/etc. for application UI. Use Three.js only for
+the visual scene.
+
+VISUAL ELEMENTS
+
+Create:
+
+1.  Deep-space background
+    -   nearly black base
+    -   subtle indigo/violet atmospheric variation
+2.  Star field
+    -   thousands of small stars/particles
+    -   varied brightness and size
+    -   subtle movement
+    -   occasional twinkling
+    -   avoid looking like random white noise
+3.  Nebula
+    -   subtle purple/blue cosmic clouds
+    -   slow movement
+    -   atmospheric rather than overwhelming
+4.  Zodiac wheel
+    -   large, elegant, translucent zodiac geometry
+    -   12 zodiac positions/glyphs
+    -   thin glowing lines
+    -   very slow rotation
+    -   restrained brightness
+5.  Planets
+    -   several subtle orbiting celestial bodies
+    -   slow orbital motion
+    -   realistic or stylized but sophisticated
+    -   planets should not dominate the UI
+6.  Shooting stars
+    -   occasional
+    -   randomized
+    -   very subtle
+    -   never distracting
+7.  Glow/bloom
+    -   use post-processing if appropriate
+    -   restrained cinematic glow
+    -   do not overdo bloom
+8.  Mouse interaction
+    -   subtle camera parallax
+    -   scene should respond gently to cursor movement
+    -   no aggressive motion
+9.  Responsive behavior
+    -   desktop
+    -   laptop
+    -   tablet
+    -   mobile
+
+LANDING PAGE COMPOSITION
+
+The visual hierarchy should resemble:
+
+                    zodiac / cosmic scene
+
+                         ASTROLOGY
+                 Explore Your Cosmic Journey
+
+                [ WESTERN ASTROLOGY ]
+
+                  [ VEDIC ASTROLOGY ]
+
+The actual buttons and text must remain normal HTML/CSS so they are
+accessible and easy to modify.
+
+INTERACTION
+
+When the user hovers over WESTERN ASTROLOGY: - subtly brighten the
+corresponding area of the cosmic scene - create a restrained blue/violet
+visual response
+
+When the user hovers over VEDIC ASTROLOGY: - subtly introduce warmer
+gold/amber energy - do not completely change the entire scene
+
+Do not implement actual routing changes unless they already exist and
+integration is trivial. If navigation already exists, connect the
+buttons to it.
+
+PERFORMANCE
+
+This must be production-quality.
+
+Requirements: - cap device pixel ratio appropriately - avoid
+unnecessarily expensive geometry - use instanced particles where
+useful - pause/reduce animation when the browser tab is hidden - support
+prefers-reduced-motion - provide a reasonable mobile fallback - avoid
+blocking the main UI thread - keep the landing page responsive - do not
+introduce unnecessary dependencies
+
+IMPORTANT ARCHITECTURAL RULE
+
+Do not put astrology calculations inside the visualization engine.
+
+The visualization should eventually be able to receive data from the
+astrology engine, but this phase does not need actual birth-chart data.
+
+For now, use deterministic/demo positions for the decorative planets.
+
+DELIVERABLE
+
+Build the actual working landing-page experience.
+
+Do not merely create placeholder components.
+
+After implementation: 1. Run the application. 2. Check for
+build/type/lint errors. 3. Check desktop and mobile behavior. 4. Check
+that the animation remains smooth. 5. Explain what files you
+created/modified. 6. Explain how the visual system is structured. 7.
+Explain how Phase 2 can reuse the common visualization infrastructure.
+
+Do not make unrelated changes to the application.

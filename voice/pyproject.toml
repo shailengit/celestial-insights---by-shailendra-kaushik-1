@@ -1,0 +1,25 @@
+[project]
+name = "celestial-voice"
+version = "0.1.0"
+description = "Live astrology voice worker for Celestial Insights"
+requires-python = ">=3.10,<3.15"
+dependencies = [
+    "livekit-agents[google]>=1.8.2",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+# This is an application, not a distributable package; uv should create the
+# environment without trying to build/install the project itself.
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

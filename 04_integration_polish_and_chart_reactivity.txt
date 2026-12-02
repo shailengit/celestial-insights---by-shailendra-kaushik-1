@@ -1,0 +1,216 @@
+ASTROLOGY APP — PHASE 4 INTEGRATION, POLISH, PERFORMANCE, AND
+DATA-DRIVEN COSMIC VISUALIZATION
+
+Phases 1–3 have created:
+
+1.  Landing — Cosmic Portal
+2.  Western Astrology — Celestial Observatory
+3.  Vedic Astrology — Cosmic Mandala
+
+Now perform a focused integration and polish pass.
+
+IMPORTANT: Do not rewrite the application. Do not replace working
+astrology calculations. Do not introduce unnecessary frameworks. Do not
+turn this into a large architectural rewrite.
+
+FIRST inspect what has actually been implemented in Phases 1–3.
+
+GOAL
+
+Make the three visualization experiences feel like one coherent premium
+application while retaining three distinct visual identities.
+
+SHARED VISUAL SYSTEM
+
+Create/reuse common infrastructure for:
+
+-   Three.js renderer
+-   camera
+-   resize handling
+-   animation loop
+-   device pixel ratio handling
+-   visibility handling
+-   reduced-motion handling
+-   particle system
+-   star field
+-   bloom/post-processing
+-   mouse/touch interaction
+-   resource disposal
+
+Do not create three completely independent implementations of the same
+infrastructure.
+
+PAGE IDENTITIES
+
+LANDING: Cosmic Portal - purple/blue cosmic environment - large zodiac
+wheel - welcoming - dramatic but elegant
+
+WESTERN: Celestial Observatory - blue/indigo/violet - constellations -
+planetary system - zodiac wheel - astronomical feel
+
+VEDIC: Cosmic Mandala - midnight blue - gold/amber - radial mandala -
+Nakshatra field - Rashi/Graha geometry - ancient/futuristic feel
+
+DATA-DRIVEN VISUALIZATION
+
+The most important architectural goal is now:
+
+THE VISUALIZATION SHOULD RESPOND TO ACTUAL ASTROLOGY DATA.
+
+The flow should be:
+
+User birth data ↓ Existing astrology engine ↓ Calculated planetary
+positions ↓ Visualization adapter ↓ Three.js scene ↓ Animated
+planetary/celestial representation
+
+Do not duplicate astrology calculations in the visualization layer.
+
+WESTERN
+
+The visualization should receive the existing Western chart data and
+correctly position the planets.
+
+Verify: - tropical/sidereal distinction is preserved - longitude is
+interpreted correctly - ascendant is handled correctly - no sign/degree
+conversion mistakes are introduced
+
+VEDIC
+
+The visualization should receive the existing Vedic chart data.
+
+Verify: - sidereal positions remain sidereal - Nakshatra is correct -
+Pada is correct if available - Rahu/Ketu are handled correctly -
+Ascendant/Lagna is handled correctly
+
+ANIMATION STATES
+
+Create a consistent state model.
+
+Possible states:
+
+IDLE GENERATING REVEAL CHART_ACTIVE READING_ACTIVE
+
+Transitions should be subtle and coherent.
+
+Example:
+
+IDLE ↓ GENERATING ↓ stars brighten ↓ zodiac/mandala activates ↓ planets
+appear ↓ CHART_ACTIVE ↓ reading UI becomes prominent
+
+Do not make every action trigger a dramatic animation.
+
+MICRO-INTERACTIONS
+
+Add restrained interactions:
+
+-   hover on Western button → cool blue response
+-   hover on Vedic button → warm gold response
+-   hover over relevant planet → subtle glow
+-   selected planet → slightly enhanced visibility
+-   mouse movement → gentle parallax
+-   chart generation → coordinated visual reveal
+
+Do not make the background compete with the reading.
+
+READABILITY
+
+This is critical.
+
+The visual effects must never reduce readability of:
+
+-   birth date
+-   birth time
+-   location
+-   chart controls
+-   chart data
+-   readings
+-   navigation
+-   buttons
+
+If necessary, add: - subtle gradient overlays - translucent panels -
+controlled blur - darker UI zones
+
+Do not simply increase text brightness everywhere.
+
+PERFORMANCE AUDIT
+
+Measure and improve:
+
+-   frame rate
+-   CPU usage
+-   GPU load
+-   memory usage
+-   initial page load
+-   mobile performance
+
+Use: - instanced particles where appropriate - capped devicePixelRatio -
+lazy loading - resource disposal - visibility-based animation pausing -
+reduced scene complexity on mobile
+
+Do not optimize blindly; identify the expensive components first.
+
+MOBILE
+
+Create a mobile visual profile.
+
+On mobile: - fewer stars - fewer particles - simpler planets - reduced
+bloom - less camera movement - simplified constellation lines - preserve
+the visual identity
+
+The application must remain usable.
+
+ACCESSIBILITY
+
+Support:
+
+prefers-reduced-motion
+
+When enabled: - static or nearly static background - no shooting stars -
+no continuous rapid rotation - minimal particle movement
+
+Do not make the app unusable when motion is disabled.
+
+FALLBACK
+
+If WebGL/Three.js is unavailable: - show a beautiful static cosmic
+background - preserve the normal application UI - do not fail the entire
+application
+
+FINAL QUALITY PASS
+
+Compare the implementation visually against the supplied concept image.
+
+Do not attempt pixel-for-pixel reproduction.
+
+Instead ask:
+
+Does the application communicate the same design language?
+
+Does it feel: - premium? - cinematic? - mystical? - futuristic? -
+coherent? - distinctly Western vs Vedic? - responsive? - alive?
+
+If not, refine the visual system.
+
+IMPORTANT: DO NOT add random visual effects merely to make it “cooler.”
+
+Every effect should support the hierarchy and user experience.
+
+FINAL DELIVERABLE
+
+After completing the integration pass:
+
+1.  Run/build the complete application.
+2.  Test landing page.
+3.  Test Western chart generation.
+4.  Test Western reading display.
+5.  Test Vedic Kundli generation.
+6.  Test Vedic reading display.
+7.  Test mobile.
+8.  Test reduced-motion mode.
+9.  Check browser console.
+10. Check for memory/resource leaks.
+11. List all files modified.
+12. Summarize the final visualization architecture.
+13. Identify any remaining performance or visual issues.
+
+Do not modify unrelated application functionality.

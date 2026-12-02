@@ -6,113 +6,14 @@ import { MoonIcon } from './icons/MoonIcon';
 import { SunIcon } from './icons/SunIcon';
 import { HeartIcon } from './icons/HeartIcon';
 import { NakshatraIcon } from './icons/NakshatraIcon';
+import { CosmicPortal, CosmicPortalHandle } from '@/visualization/landing/CosmicPortal';
 
 interface LandingPageProps {
-    onEnter: () => void;
+    onEnter: (system?: 'Western' | 'Vedic') => void;
 }
 
 // ---------------------------------------------------------------------------
-// Animated cosmic background (canvas): twinkling stars, shooting stars, nebula
-// ---------------------------------------------------------------------------
-const CosmicCanvas: React.FC = () => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        let width = canvas.width = window.innerWidth;
-        let height = canvas.height = window.innerHeight;
-
-        const stars = Array.from({ length: 220 }).map(() => ({
-            x: Math.random() * width,
-            y: Math.random() * height,
-            r: Math.random() * 1.6 + 0.3,
-            phase: Math.random() * Math.PI * 2,
-            speed: Math.random() * 0.02 + 0.004,
-            hue: Math.random() > 0.85 ? 45 : (Math.random() > 0.5 ? 230 : 0), // gold / indigo / white
-        }));
-
-        const shootingStars = Array.from({ length: 4 }).map(() => ({
-            x: Math.random() * width,
-            y: Math.random() * height * 0.4,
-            vx: (Math.random() * 5 + 3) * (Math.random() > 0.5 ? 1 : -1),
-            vy: Math.random() * 2 + 1,
-            life: 0,
-            maxLife: 90 + Math.random() * 120,
-        }));
-
-        let raf = 0;
-        const draw = () => {
-            ctx.clearRect(0, 0, width, height);
-
-            // Nebula glows
-            const nebula = ctx.createRadialGradient(width * 0.2, height * 0.1, 0, width * 0.2, height * 0.1, width * 0.5);
-            nebula.addColorStop(0, 'rgba(99,102,241,0.10)');
-            nebula.addColorStop(1, 'transparent');
-            ctx.fillStyle = nebula;
-            ctx.fillRect(0, 0, width, height);
-
-            const nebula2 = ctx.createRadialGradient(width * 0.85, height * 0.3, 0, width * 0.85, height * 0.3, width * 0.45);
-            nebula2.addColorStop(0, 'rgba(168,85,247,0.08)');
-            nebula2.addColorStop(1, 'transparent');
-            ctx.fillStyle = nebula2;
-            ctx.fillRect(0, 0, width, height);
-
-            // Stars
-            for (const s of stars) {
-                const alpha = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(s.phase));
-                ctx.beginPath();
-                ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-                ctx.fillStyle = s.hue === 45 ? `rgba(212,175,55,${alpha})` : s.hue === 230 ? `rgba(165,180,252,${alpha})` : `rgba(255,255,255,${alpha})`;
-                ctx.fill();
-                s.phase += s.speed;
-            }
-
-            // Shooting stars
-            for (const ss of shootingStars) {
-                ss.life++;
-                if (ss.life > ss.maxLife) {
-                    ss.x = Math.random() * width;
-                    ss.y = Math.random() * height * 0.4;
-                    ss.life = 0;
-                    ss.vx = (Math.random() * 5 + 3) * (Math.random() > 0.5 ? 1 : -1);
-                }
-                const t = ss.life / ss.maxLife;
-                const alpha = Math.sin(t * Math.PI);
-                const tail = 20;
-                ctx.beginPath();
-                ctx.moveTo(ss.x, ss.y);
-                ctx.lineTo(ss.x - ss.vx * tail, ss.y - ss.vy * tail);
-                ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.8})`;
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-                ss.x += ss.vx;
-                ss.y += ss.vy;
-            }
-
-            raf = requestAnimationFrame(draw);
-        };
-        draw();
-
-        const onResize = () => {
-            width = canvas.width = window.innerWidth;
-            height = canvas.height = window.innerHeight;
-        };
-        window.addEventListener('resize', onResize);
-        return () => {
-            cancelAnimationFrame(raf);
-            window.removeEventListener('resize', onResize);
-        };
-    }, []);
-
-    return <canvas ref={canvasRef} className="fixed inset-0 z-0 pointer-events-none" />;
-};
-
-// ---------------------------------------------------------------------------
-// Small building blocks
+// Reusable building blocks (kept from the previous design)
 // ---------------------------------------------------------------------------
 const SectionTitle: React.FC<{ eyebrow: string; title: string; sub?: string }> = ({ eyebrow, title, sub }) => (
     <div className="text-center mb-12">
@@ -131,12 +32,66 @@ const FeatureCard: React.FC<{ icon: React.ReactNode; title: string; desc: string
 );
 
 // ---------------------------------------------------------------------------
+// Hero buttons: Western / Vedic. Drive the cosmic scene hover mix.
+// ---------------------------------------------------------------------------
+type HoverTarget = 'western' | 'vedic' | null;
+
+const SystemButton: React.FC<{
+    label: string;
+    system: 'Western' | 'Vedic';
+    accent: 'cool' | 'warm';
+    setHover: (t: HoverTarget) => void;
+    onClick: (system: 'Western' | 'Vedic') => void;
+}> = ({ label, system, accent, setHover, onClick }) => {
+    const [pressed, setPressed] = useState(false);
+    const isCool = accent === 'cool';
+    const ring = isCool ? 'from-indigo-400/60 to-violet-400/60' : 'from-amber-400/60 to-orange-400/60';
+    const text = isCool
+        ? 'text-indigo-100 group-hover:text-white'
+        : 'text-amber-100 group-hover:text-white';
+    const glow = isCool
+        ? 'group-hover:shadow-[0_0_50px_rgba(129,140,248,0.45)]'
+        : 'group-hover:shadow-[0_0_50px_rgba(212,175,55,0.45)]';
+    return (
+        <button
+            type="button"
+            onMouseEnter={() => setHover(system === 'Western' ? 'western' : 'vedic')}
+            onMouseLeave={() => setHover(null)}
+            onFocus={() => setHover(system === 'Western' ? 'western' : 'vedic')}
+            onBlur={() => setHover(null)}
+            onClick={() => onClick(system)}
+            onMouseDown={() => setPressed(true)}
+            onMouseUp={() => setPressed(false)}
+            className={`group relative w-full sm:w-72 px-8 py-4 rounded-full font-semibold text-lg tracking-wide
+                        bg-gradient-to-r ${ring} p-[1px] transition-all duration-300
+                        ${glow} hover:scale-[1.03] ${pressed ? 'scale-[0.98]' : ''}`}
+            aria-label={`${label} astrology`}
+        >
+            <span className={`block rounded-full bg-slate-950/70 backdrop-blur-md py-3 px-6 transition-colors ${text}`}>
+                {label}
+            </span>
+        </button>
+    );
+};
+
+// ---------------------------------------------------------------------------
 // Landing page
 // ---------------------------------------------------------------------------
 export const LandingPage: React.FC<LandingPageProps> = ({ onEnter }) => {
     const [email, setEmail] = useState('');
     const [emailMsg, setEmailMsg] = useState<string | null>(null);
     const [emailLoading, setEmailLoading] = useState(false);
+    const [hover, setHover] = useState<HoverTarget>(null);
+    const portalRef = useRef<CosmicPortalHandle>(null);
+
+    // Forward the hero hover state into the cosmic scene.
+    useEffect(() => {
+        const api = portalRef.current;
+        if (!api) return;
+        if (hover === 'western') api.setHover(1, 0);
+        else if (hover === 'vedic') api.setHover(0, 1);
+        else api.setHover(0, 0);
+    }, [hover]);
 
     const scrollTo = (id: string) => {
         document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -168,8 +123,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnter }) => {
     };
 
     return (
-        <div className="relative min-h-screen cosmic-bg text-slate-100 overflow-x-hidden">
-            <CosmicCanvas />
+        <div className="relative min-h-screen text-slate-100 overflow-x-hidden">
+            {/* Cosmic Portal: the immersive 3D background scene */}
+            <div className="fixed inset-0 z-0" aria-hidden="true">
+                <CosmicPortal ref={portalRef} />
+            </div>
+            {/* Very subtle edge vignette only. The 3D scene itself renders
+                the background as near-true black (matching the reference's
+                pixel profile), so we don't dim the whole frame with an
+                overlay. This keeps glyphs, planets, and star anchors at
+                full brightness for extreme contrast against the dark field. */}
+            <div
+                className="fixed inset-0 z-[1] pointer-events-none"
+                aria-hidden="true"
+                style={{
+                    background:
+                        'radial-gradient(ellipse 110% 90% at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.35) 90%, rgba(0,0,0,0.55) 100%)',
+                }}
+            />
 
             {/* Nav */}
             <nav className="relative z-10 flex items-center justify-between px-6 md:px-12 py-5">
@@ -184,65 +155,44 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnter }) => {
                     <button onClick={() => scrollTo('testimonials')} className="hover:text-amber-300 transition-colors">Stories</button>
                 </div>
                 <button
-                    onClick={onEnter}
+                    onClick={() => onEnter()}
                     className="px-5 py-2 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-sm font-semibold hover:from-amber-400 hover:to-orange-400 transition-all shadow-[0_0_20px_rgba(212,175,55,0.3)]"
                 >
                     Enter App
                 </button>
             </nav>
 
-            {/* Hero */}
-            <section className="relative z-10 flex flex-col items-center text-center px-6 pt-16 md:pt-24 pb-20">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass border border-amber-400/30 text-amber-200 text-xs uppercase tracking-widest mb-8">
-                    <SparklesIcon className="w-3.5 h-3.5" /> AI-Powered Astrology
+            {/* Hero — the "Cosmic Portal" composition */}
+            <section className="relative z-10 flex flex-col items-center text-center px-6 pt-16 md:pt-24 pb-20 min-h-[78vh] justify-center">
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass border border-amber-400/30 text-amber-200 text-xs uppercase tracking-widest mb-6">
+                    <SparklesIcon className="w-3.5 h-3.5" /> A Portal to the Stars
                 </div>
-                <h1 className="font-display text-5xl md:text-7xl font-semibold leading-tight max-w-4xl text-transparent bg-clip-text bg-gradient-to-r from-indigo-200 via-violet-200 to-fuchsia-200">
-                    Unlock Your Cosmic Blueprint
+                <h1 className="font-display text-6xl md:text-8xl font-semibold leading-[0.95] max-w-5xl text-transparent bg-clip-text bg-gradient-to-r from-indigo-100 via-violet-100 to-amber-100">
+                    Astrology
                 </h1>
-                <p className="mt-6 text-lg md:text-xl text-slate-300 max-w-2xl font-serif italic">
-                    A deeply personal horoscope, compatibility analysis, and life guidance — crafted by advanced AI and ancient astrological wisdom.
+                <p className="mt-6 text-xl md:text-2xl text-slate-200/90 max-w-2xl font-serif italic">
+                    Explore Your Cosmic Journey
                 </p>
-                <div className="mt-10 flex flex-col sm:flex-row gap-4">
-                    <button
-                        onClick={onEnter}
-                        className="px-8 py-4 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white font-semibold text-lg hover:from-amber-400 hover:to-orange-400 transition-all shadow-[0_0_40px_rgba(212,175,55,0.35)] hover:scale-105"
-                    >
-                        Generate My Chart — Free
-                    </button>
-                    <button
-                        onClick={() => scrollTo('how')}
-                        className="px-8 py-4 rounded-full glass border border-white/15 text-slate-200 font-semibold text-lg hover:border-amber-400/40 transition-all"
-                    >
-                        See How It Works
-                    </button>
+                <div className="mt-10 flex flex-col items-center gap-5">
+                    <SystemButton
+                        label="Western Astrology"
+                        system="Western"
+                        accent="cool"
+                        setHover={setHover}
+                        onClick={(s) => onEnter(s)}
+                    />
+                    <SystemButton
+                        label="Vedic Astrology"
+                        system="Vedic"
+                        accent="warm"
+                        setHover={setHover}
+                        onClick={(s) => onEnter(s)}
+                    />
                 </div>
-                <div className="mt-12 flex flex-wrap justify-center gap-6 text-sm text-slate-400">
-                    <span className="flex items-center gap-2"><SunIcon className="w-4 h-4 text-amber-400" /> Western &amp; Vedic</span>
-                    <span className="flex items-center gap-2"><MoonIcon className="w-4 h-4 text-indigo-300" /> Instant AI Reports</span>
-                    <span className="flex items-center gap-2"><HeartIcon className="w-4 h-4 text-pink-300" /> Compatibility Match</span>
-                </div>
-
-                {/* Email capture */}
-                <div className="mt-12 max-w-md mx-auto">
-                    <form onSubmit={handleEmailSubmit} className="flex flex-col sm:flex-row gap-3">
-                        <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="Enter your email for a free reading"
-                            className="flex-1 px-4 py-3 rounded-full bg-white/[0.06] border border-white/15 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400/50"
-                            required
-                        />
-                        <button
-                            type="submit"
-                            disabled={emailLoading}
-                            className="px-6 py-3 rounded-full glass border border-amber-400/40 text-amber-200 font-semibold hover:bg-amber-500/10 transition-all disabled:opacity-50"
-                        >
-                            {emailLoading ? 'Sending...' : 'Get Free Reading'}
-                        </button>
-                    </form>
-                    {emailMsg && <p className="mt-3 text-sm text-amber-300">{emailMsg}</p>}
-                    <p className="mt-3 text-xs text-slate-500">No spam. Unsubscribe anytime.</p>
+                <div className="mt-10 flex flex-wrap justify-center gap-6 text-sm text-slate-300/80">
+                    <span className="flex items-center gap-2"><SunIcon className="w-4 h-4 text-amber-300" /> Personalized Reports</span>
+                    <span className="flex items-center gap-2"><MoonIcon className="w-4 h-4 text-indigo-300" /> Natal &amp; Vedic</span>
+                    <span className="flex items-center gap-2"><HeartIcon className="w-4 h-4 text-pink-300" /> Compatibility</span>
                 </div>
             </section>
 
@@ -317,7 +267,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnter }) => {
                     ].map(t => (
                         <div key={t.n} className="glass rounded-2xl p-6 border border-white/10">
                             <div className="text-amber-400 mb-3">★★★★★</div>
-                            <p className="text-slate-300 font-serif italic mb-4">"{t.q}"</p>
+                            <p className="text-slate-300 font-serif italic mb-4">&ldquo;{t.q}&rdquo;</p>
                             <p className="text-sm text-slate-500">{t.n}</p>
                         </div>
                     ))}
@@ -332,7 +282,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnter }) => {
                     </h2>
                     <p className="mt-5 text-slate-300 font-serif italic text-lg">Your stars are waiting. It takes less than a minute.</p>
                     <button
-                        onClick={onEnter}
+                        onClick={() => onEnter()}
                         className="mt-9 px-10 py-4 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white font-semibold text-lg hover:from-amber-400 hover:to-orange-400 transition-all shadow-[0_0_50px_rgba(212,175,55,0.4)] hover:scale-105"
                     >
                         Get Started Free

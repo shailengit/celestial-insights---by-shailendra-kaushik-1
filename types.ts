@@ -109,6 +109,35 @@ export interface InterviewAnswer {
     answer: string;
 }
 
+/**
+ * One turn of the consultation, mirrored from the chat panel for export.
+ * Covers typed turns and voice transcriptions; `timestamp` is epoch ms when
+ * known.
+ */
+export interface ChatMessage {
+    author: 'user' | 'ai' | 'error';
+    text: string;
+    timestamp?: number;
+}
+
+/**
+ * Model judgement of how closely the Western and Vedic readings agree.
+ * `matchPercentage` is 0-100 and always normalised before display.
+ */
+export interface SystemComparison {
+    matchPercentage: number;
+    similarities: string[];
+    differences: string[];
+    summary: string;
+}
+
+/** Both readings for one birth chart, plus their comparison. */
+export interface CombinedReading {
+    western: HoroscopeData;
+    vedic: HoroscopeData;
+    comparison: SystemComparison;
+}
+
 export interface SavedProfile {
     // Metadata
     name: string;

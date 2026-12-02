@@ -8,6 +8,8 @@ import db from './db.js';
 import Stripe from 'stripe';
 import { computeChart } from './ephemeris.js';
 import { dailyForecast } from './forecast.js';
+import { createVoiceRouter } from './voice.js';
+import { effectiveSubscription } from './familyMode.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -29,10 +31,21 @@ const PORT = process.env.PORT || 3001;
 // requests are checked against the allowlist, and a rejected one simply gets no
 // CORS header - which is how a browser is told to refuse the response. Throwing
 // instead would turn a refusal into a 500 and make it look like a server fault.
+// Keep these in step with the ports in vite.config.ts (client, 5175) and PORT
+// (API, 3001). The client talks to the API through Vite's proxy, but a browser
+// tab on 5175 sometimes calls the API directly - so 5175 must be allowed or
+// those requests arrive with no CORS header and the browser refuses the body.
 const ALLOWED_ORIGINS = new Set(
   (
     process.env.ALLOWED_ORIGINS ||
-    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001'
+    [
+      'http://localhost:5175',
+      'http://127.0.0.1:5175',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      `http://localhost:${PORT}`,
+      `http://127.0.0.1:${PORT}`,
+    ].join(',')
   )
     .split(',')
     .map((o) => o.trim())
@@ -87,6 +100,11 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
   }
   res.json({ received: true });
 });
+
+// Live astrologer voice. Mounted before the global JSON parser because its
+// token route enforces a much smaller body limit (see server/voice.js). All
+// other /api requests fall straight through to the routes below unchanged.
+app.use('/api', createVoiceRouter({ getSubscription }));
 
 app.use(express.json({ limit: '20mb' }));
 
@@ -222,7 +240,10 @@ const PRICE_IDS = {
 };
 
 function getSubscription() {
-  return db.prepare('SELECT * FROM subscriptions ORDER BY id DESC LIMIT 1').get() || { plan: 'free', status: 'inactive' };
+  const sub = db.prepare('SELECT * FROM subscriptions ORDER BY id DESC LIMIT 1').get() || { plan: 'free', status: 'inactive' };
+  // FAMILY_MODE=1 makes a private deployment treat everyone as Premium; this
+  // is the one lookup used by both the status route and the voice token gate.
+  return effectiveSubscription(sub, process.env.FAMILY_MODE);
 }
 
 function setSubscription(plan, status, customerId, subId) {
@@ -341,7 +362,9 @@ app.post('/api/ollama/chat', async (req, res) => {
 
 async function callOllama(messages, { temperature, json } = {}) {
   const baseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
-  const model = process.env.OLLAMA_MODEL || 'deepseek-v4-flash:0731-cloud';
+  // The previous default, deepseek-v4-flash:0731-cloud, was retired upstream
+  // on 2026-09-25 and now returns HTTP 410; keep this in step with .env.local.
+  const model = process.env.OLLAMA_MODEL || 'deepseek-v4.1-flash:cloud';
   const apiKey = process.env.OLLAMA_API_KEY || '';
 
   const headers = { 'Content-Type': 'application/json' };
